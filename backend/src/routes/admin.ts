@@ -77,6 +77,55 @@ adminRouter.get("/overview", async (_req: Request, res: Response): Promise<void>
 });
 
 /**
+ * GET /api/admin/activity
+ * Returns approved deposit totals grouped into seven buckets for the selected period.
+ */
+adminRouter.get("/activity", async (req: Request, res: Response): Promise<void> => {
+  const timeframe = typeof req.query.timeframe === "string" ? req.query.timeframe : "7D";
+  const daysByTimeframe = { "7D": 7, "30D": 30, "90D": 90 } as const;
+  if (!Object.prototype.hasOwnProperty.call(daysByTimeframe, timeframe)) {
+    res.status(400).json({ success: false, error: "Timeframe must be 7D, 30D, or 90D." });
+    return;
+  }
+
+  const days = daysByTimeframe[timeframe as keyof typeof daysByTimeframe];
+  try {
+    const [rows]: [RowDataPacket[], unknown] = await pool.query(
+      `SELECT
+         LEAST(6, FLOOR(
+           TIMESTAMPDIFF(
+             SECOND,
+             DATE_SUB(CURRENT_TIMESTAMP, INTERVAL ${days} DAY),
+             created_at
+           ) * 7 / (${days} * 86400)
+         )) AS bucket,
+         COALESCE(SUM(amount), 0) AS amount,
+         COUNT(*) AS transactionCount
+       FROM transactions
+       WHERE type = 'deposit'
+         AND status = 'approved'
+         AND created_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL ${days} DAY)
+         AND created_at <= CURRENT_TIMESTAMP
+       GROUP BY bucket
+       ORDER BY bucket ASC`
+    );
+
+    res.json({
+      success: true,
+      timeframe,
+      activity: rows.map((row) => ({
+        bucket: Number(row.bucket),
+        amount: Number(row.amount),
+        transactionCount: Number(row.transactionCount),
+      })),
+    });
+  } catch (error: unknown) {
+    console.error("[Admin Activity Error]:", error);
+    res.status(500).json({ success: false, error: (error as Error).message });
+  }
+});
+
+/**
  * GET /api/admin/users
  * Returns list of registered users.
  */

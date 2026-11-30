@@ -71,7 +71,7 @@ export default function Header() {
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2.5 sm:gap-3 max-[380px]:gap-1">
+      <div className="flex shrink-0 items-center gap-2.5 sm:gap-3 max-[420px]:gap-2 max-[380px]:gap-1">
         {/* PWA Install Button (colored, visible until installed) */}
         <PwaInstallButton variant="header" compactOnSmallScreens />
 
@@ -140,13 +140,13 @@ export default function Header() {
               <Link
                 href="/admin"
                 title="Admin Control Center"
-                className="flex items-center gap-2 rounded-full border border-amber-500/30 bg-[#121824] px-3 py-1 text-xs font-semibold text-slate-200 hover:border-amber-400/60 hover:text-white transition shadow-sm"
+                className="flex items-center gap-2 rounded-full border border-amber-500/30 bg-[#121824] px-3 py-1 text-xs font-semibold text-slate-200 hover:border-amber-400/60 hover:text-white transition shadow-sm max-[420px]:gap-0 max-[420px]:px-1"
               >
                 <div className="grid size-6 place-items-center rounded-full overflow-hidden border border-amber-400/50 p-0.5">
                   <img src="/logo.png" alt="Admin" className="w-full h-full object-cover rounded-full" />
                 </div>
-                <span>Admin</span>
-                <ChevronDown size={14} className="text-slate-400" />
+                <span className="max-[420px]:hidden">Admin</span>
+                <ChevronDown size={14} className="text-slate-400 max-[420px]:hidden" />
               </Link>
             ) : (
               <Link

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -47,6 +47,19 @@ import { fetchBackend, resolveImageUrl } from "@/lib/api";
 
 function formatUploadUrl(url?: string | null): string {
   return resolveImageUrl(url);
+}
+
+function formatRelativeTime(value?: string | null): string {
+  if (!value) return "Time unavailable";
+  const timestamp = new Date(value).getTime();
+  if (!Number.isFinite(timestamp)) return "Time unavailable";
+
+  const elapsedMinutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60000));
+  if (elapsedMinutes < 1) return "Just now";
+  if (elapsedMinutes < 60) return `${elapsedMinutes}m ago`;
+  const elapsedHours = Math.floor(elapsedMinutes / 60);
+  if (elapsedHours < 24) return `${elapsedHours}h ago`;
+  return `${Math.floor(elapsedHours / 24)}d ago`;
 }
 
 type AdminTab = "overview" | "approvals" | "inbox" | "disputes" | "users" | "channels" | "transactions";
@@ -157,11 +170,65 @@ interface EscrowMessageRecord {
   created_at: string;
 }
 
+interface DepositActivityPoint {
+  bucket: number;
+  amount: number;
+  transactionCount: number;
+}
+
+interface AdminDisputeRecord {
+  id: number;
+  order_id: number;
+  status: string;
+  created_at: string;
+  channel_name?: string;
+  category?: string;
+  description?: string;
+  submitted_role?: string;
+  amount?: number;
+}
+
+interface AdminNotificationRecord {
+  id: number;
+  title: string;
+  message: string;
+}
+
+function normalizeDepositActivity(points: DepositActivityPoint[]): DepositActivityPoint[] {
+  const pointsByBucket = new Map(points.map((point) => [point.bucket, point]));
+  return Array.from({ length: 7 }, (_, bucket) => ({
+    bucket,
+    amount: pointsByBucket.get(bucket)?.amount ?? 0,
+    transactionCount: pointsByBucket.get(bucket)?.transactionCount ?? 0,
+  }));
+}
+
+async function fetchAdminEndpoint<T>(path: string): Promise<T> {
+  const response = await fetchBackend(path);
+  const payload: unknown = await response.json();
+  if (!payload || typeof payload !== "object") {
+    throw new Error(`Invalid response from ${path}.`);
+  }
+
+  const data = payload as Record<string, unknown>;
+  if (!response.ok || data.success !== true) {
+    throw new Error(typeof data.error === "string" ? data.error : `Failed to load ${path}.`);
+  }
+  return data as T;
+}
+
+function formatCompactAmount(value: number): string {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
+  return Math.round(value).toLocaleString();
+}
+
 export default function AdminDashboardPage() {
   const router = useRouter();
   const { user, signedIn, mounted } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
   const [loading, setLoading] = useState<boolean>(true);
+  const [dataLoaded, setDataLoaded] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Core platform datasets
@@ -181,8 +248,10 @@ export default function AdminDashboardPage() {
   const [channelsList, setChannelsList] = useState<ChannelRecord[]>([]);
   const [txList, setTxList] = useState<TransactionRecord[]>([]);
   const [escrowOrders, setEscrowOrders] = useState<EscrowOrderRecord[]>([]);
-  const [disputesList, setDisputesList] = useState<any[]>([]);
-  const [adminNotifications, setAdminNotifications] = useState<any[]>([]);
+  const [disputesList, setDisputesList] = useState<AdminDisputeRecord[]>([]);
+  const [adminNotifications, setAdminNotifications] = useState<AdminNotificationRecord[]>([]);
+  const [depositActivity, setDepositActivity] = useState<DepositActivityPoint[]>([]);
+  const [activityLoading, setActivityLoading] = useState(false);
   const [disputeStatusFilter, setDisputeStatusFilter] = useState<string>("all");
   const [disputeSearch, setDisputeSearch] = useState("");
   const [selectedDispute, setSelectedDispute] = useState<any | null>(null);
@@ -216,88 +285,95 @@ export default function AdminDashboardPage() {
     name: "",
     platform: "YouTube",
     category: "Entertainment",
-    subscribers: "10K",
-    views_or_likes: "50K",
+    subscribers: "",
+    views_or_likes: "",
     price: "",
     link_url: "",
   });
 
-  const loadAdminData = async () => {
-    setLoading(true);
+  const loadDepositActivity = async (timeframe: "7D" | "30D" | "90D") => {
+    setActivityLoading(true);
     try {
-      // 1. Overview stats
-      const statsRes = await fetchBackend("admin/overview");
-      if (statsRes.ok) {
-        const statsData = await statsRes.json();
-        if (statsData.success && statsData.stats) {
-          setStats(statsData.stats);
-        }
+      const data = await fetchAdminEndpoint<{ activity: DepositActivityPoint[] }>(
+        `admin/activity?timeframe=${timeframe}`
+      );
+      if (!Array.isArray(data.activity)) {
+        throw new Error("The deposit activity response is invalid.");
+      }
+      setDepositActivity(normalizeDepositActivity(data.activity));
+      setChartTimeframe(timeframe);
+    } catch (error: unknown) {
+      setFeedback({
+        type: "error",
+        text: error instanceof Error ? error.message : "Failed to load deposit activity.",
+      });
+    } finally {
+      setActivityLoading(false);
+    }
+  };
+
+  const loadAdminData = useCallback(async (timeframe: "7D" | "30D" | "90D") => {
+    setLoading(true);
+    setFeedback(null);
+    try {
+      const [
+        overviewData,
+        usersData,
+        channelsData,
+        txData,
+        escrowData,
+        disputeData,
+        notificationData,
+        activityData,
+      ] = await Promise.all([
+        fetchAdminEndpoint<{ stats: AdminStats }>("admin/overview"),
+        fetchAdminEndpoint<{ users: UserRecord[] }>("admin/users"),
+        fetchAdminEndpoint<{ channels: ChannelRecord[] }>("admin/channels"),
+        fetchAdminEndpoint<{ transactions: TransactionRecord[] }>("admin/transactions"),
+        fetchAdminEndpoint<{ orders: EscrowOrderRecord[] }>("escrow/orders?role=admin"),
+        fetchAdminEndpoint<{ disputes: AdminDisputeRecord[] }>("disputes/admin"),
+        fetchAdminEndpoint<{ notifications: AdminNotificationRecord[] }>("user/notifications?limit=10"),
+        fetchAdminEndpoint<{ activity: DepositActivityPoint[] }>(`admin/activity?timeframe=${timeframe}`),
+      ]);
+
+      if (
+        !overviewData.stats ||
+        !Array.isArray(usersData.users) ||
+        !Array.isArray(channelsData.channels) ||
+        !Array.isArray(txData.transactions) ||
+        !Array.isArray(escrowData.orders) ||
+        !Array.isArray(disputeData.disputes) ||
+        !Array.isArray(notificationData.notifications) ||
+        !Array.isArray(activityData.activity)
+      ) {
+        throw new Error("The admin dashboard received incomplete database data.");
       }
 
-      // 2. Users list
-      const usersRes = await fetchBackend("admin/users");
-      if (usersRes.ok) {
-        const usersData = await usersRes.json();
-        if (usersData.success && usersData.users) {
-          setUsersList(usersData.users);
-        }
-      }
-
-      // 3. Channels list
-      const channelsRes = await fetchBackend("admin/channels");
-      if (channelsRes.ok) {
-        const channelsData = await channelsRes.json();
-        if (channelsData.success && channelsData.channels) {
-          setChannelsList(channelsData.channels);
-        }
-      }
-
-      // 4. Transactions list
-      const txRes = await fetchBackend("admin/transactions");
-      if (txRes.ok) {
-        const txData = await txRes.json();
-        if (txData.success && txData.transactions) {
-          setTxList(txData.transactions);
-        }
-      }
-
-      // 5. Escrow orders
-      const escrowRes = await fetchBackend("escrow/orders?role=admin");
-      if (escrowRes.ok) {
-        const escrowData = await escrowRes.json();
-        if (escrowData.success && Array.isArray(escrowData.orders)) {
-          setEscrowOrders(
-            escrowData.orders.map((o: any) => ({
-              ...o,
-              buyer_confirmed: !!o.buyer_confirmed,
-              seller_confirmed: !!o.seller_confirmed,
-              is_closed: !!o.is_closed,
-            }))
-          );
-        }
-      }
-
-      // 6. Disputes & Admin Notifications (Feature 11)
-      const dispRes = await fetchBackend("disputes/admin");
-      if (dispRes.ok) {
-        const dispData = await dispRes.json();
-        if (dispData.success && Array.isArray(dispData.disputes)) {
-          setDisputesList(dispData.disputes);
-        }
-      }
-      const notifRes = await fetchBackend("user/notifications?limit=10");
-      if (notifRes.ok) {
-        const notifData = await notifRes.json();
-        if (notifData.success && Array.isArray(notifData.notifications)) {
-          setAdminNotifications(notifData.notifications);
-        }
-      }
-    } catch (err: unknown) {
-      console.debug("Admin load error:", err);
+      setStats(overviewData.stats);
+      setUsersList(usersData.users);
+      setChannelsList(channelsData.channels);
+      setTxList(txData.transactions);
+      setEscrowOrders(
+        escrowData.orders.map((order) => ({
+          ...order,
+          buyer_confirmed: !!order.buyer_confirmed,
+          seller_confirmed: !!order.seller_confirmed,
+          is_closed: !!order.is_closed,
+        }))
+      );
+      setDisputesList(disputeData.disputes);
+      setAdminNotifications(notificationData.notifications);
+      setDepositActivity(normalizeDepositActivity(activityData.activity));
+      setDataLoaded(true);
+    } catch (error: unknown) {
+      setFeedback({
+        type: "error",
+        text: error instanceof Error ? error.message : "Failed to load admin dashboard data.",
+      });
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (mounted) {
@@ -305,9 +381,9 @@ export default function AdminDashboardPage() {
         router.push("/auth?redirect=/admin");
         return;
       }
-      loadAdminData();
+      loadAdminData("7D");
     }
-  }, [mounted, signedIn, router]);
+  }, [mounted, signedIn, router, loadAdminData]);
 
   // Feature 11: Admin dispute helpers
   const openDisputeDetail = async (disputeId: number) => {
@@ -340,7 +416,7 @@ export default function AdminDashboardPage() {
       const data = await res.json();
       if (data.success) {
         setFeedback({ type: "success", text: data.message });
-        await loadAdminData();
+        await loadAdminData(chartTimeframe);
         await openDisputeDetail(disputeId);
       } else {
         setFeedback({ type: "error", text: data.error || "Failed to update dispute status." });
@@ -457,7 +533,7 @@ export default function AdminDashboardPage() {
         if (data.instructionMessage) {
           setEscrowChatMessages((prev) => [...prev, data.instructionMessage]);
         }
-        loadAdminData();
+        loadAdminData(chartTimeframe);
       } else {
         setFeedback({
           type: "error",
@@ -479,7 +555,7 @@ export default function AdminDashboardPage() {
         if (activeEscrowTrade?.id === orderId) {
           setActiveEscrowTrade((prev) => prev ? { ...prev, is_closed: true, status: "success" } : null);
         }
-        loadAdminData();
+        loadAdminData(chartTimeframe);
       } else {
         setFeedback({ type: "error", text: data.error || "Failed to close trade." });
       }
@@ -511,7 +587,7 @@ export default function AdminDashboardPage() {
         if (activeEscrowTrade?.id === orderId) {
           setActiveEscrowTrade((prev) => (prev ? { ...prev, status: action === "approve" ? "success" : "cancelled" } : null));
         }
-        loadAdminData();
+        loadAdminData(chartTimeframe);
       } else {
         alert(data.error || "Failed to resolve trade.");
       }
@@ -583,7 +659,7 @@ export default function AdminDashboardPage() {
             ? `Digital Product #${channel.id} ("${channel.name}") approved & published to marketplace!`
             : `Channel #${channel.id} ("${channel.name}") approved & published to marketplace!`,
         });
-        loadAdminData();
+        loadAdminData(chartTimeframe);
       } else {
         setFeedback({ type: "error", text: data.error || "Approval failed." });
       }
@@ -619,7 +695,7 @@ export default function AdminDashboardPage() {
         });
         setRejectingListing(null);
         setRejectionReasonInput("");
-        loadAdminData();
+        loadAdminData(chartTimeframe);
       } else {
         alert(data.error || "Failed to reject listing.");
       }
@@ -650,7 +726,7 @@ export default function AdminDashboardPage() {
               : c
           )
         );
-        loadAdminData();
+        loadAdminData(chartTimeframe);
       }
     } catch {
       setFeedback({ type: "error", text: "Failed to update channel" });
@@ -684,7 +760,7 @@ export default function AdminDashboardPage() {
         setTxList((prev) =>
           prev.map((t) => (t.id === txId ? { ...t, status } : t))
         );
-        loadAdminData();
+        loadAdminData(chartTimeframe);
       }
     } catch {
       setFeedback({ type: "error", text: "Failed to process transaction" });
@@ -741,7 +817,122 @@ export default function AdminDashboardPage() {
   const pendingDeposits = txList.filter((t) => t.type === "deposit" && t.status === "pending");
   const pendingWithdrawals = txList.filter((t) => t.type === "withdrawal" && t.status === "pending");
   const pendingEscrows = escrowOrders.filter((o) => o.status === "processing");
-  const totalPendingRequests = pendingChannels.length + pendingDeposits.length + pendingWithdrawals.length + pendingEscrows.length;
+  const pendingDisputes = disputesList.filter((dispute) =>
+    ["open", "under_review", "awaiting_information"].includes(dispute.status)
+  );
+  const totalPendingRequests =
+    pendingChannels.length +
+    pendingDeposits.length +
+    pendingWithdrawals.length +
+    pendingEscrows.length +
+    pendingDisputes.length;
+  const pendingActionItems = [
+    ...pendingDisputes.map((dispute) => ({
+      id: `dispute-${dispute.id}`,
+      title: "Dispute Requires Review",
+      detail: `Dispute #${dispute.id} · Order #${dispute.order_id}`,
+      createdAt: dispute.created_at,
+      priority: "High",
+      tab: "disputes" as AdminTab,
+      color: "rose",
+    })),
+    ...pendingEscrows.map((order) => ({
+      id: `escrow-${order.id}`,
+      title: "Purchase Awaiting Delivery",
+      detail: `Order #${order.id}`,
+      createdAt: order.created_at,
+      priority: "Medium",
+      tab: "inbox" as AdminTab,
+      color: "blue",
+    })),
+    ...pendingChannels.map((channel) => ({
+      id: `channel-${channel.id}`,
+      title: "Listing Awaiting Approval",
+      detail: `Listing #${channel.id}`,
+      createdAt: channel.created_at,
+      priority: "Low",
+      tab: "approvals" as AdminTab,
+      color: "emerald",
+    })),
+    ...pendingDeposits.map((transaction) => ({
+      id: `deposit-${transaction.id}`,
+      title: "Deposit Awaiting Review",
+      detail: `Transaction #${transaction.id}`,
+      createdAt: transaction.created_at,
+      priority: "Medium",
+      tab: "approvals" as AdminTab,
+      color: "blue",
+    })),
+    ...pendingWithdrawals.map((transaction) => ({
+      id: `withdrawal-${transaction.id}`,
+      title: "Withdrawal Awaiting Review",
+      detail: `Transaction #${transaction.id}`,
+      createdAt: transaction.created_at,
+      priority: "High",
+      tab: "approvals" as AdminTab,
+      color: "rose",
+    })),
+  ].sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime());
+  const activityMax = Math.max(0, ...depositActivity.map((point) => point.amount));
+  const activityTickStep = activityMax > 0 ? Math.ceil(activityMax / 4) : 0;
+  const activityChartMax = activityTickStep * 4 || 1;
+  const activityChartPoints = depositActivity.map((point, index) => ({
+    x: 40 + (445 * index) / Math.max(depositActivity.length - 1, 1),
+    y: 130 - (point.amount / activityChartMax) * 120,
+    ...point,
+  }));
+  const activityLinePath = activityChartPoints
+    .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`)
+    .join(" ");
+  const activityAreaPath = activityChartPoints.length
+    ? `${activityLinePath} L ${activityChartPoints[activityChartPoints.length - 1].x} 130 L ${activityChartPoints[0].x} 130 Z`
+    : "";
+  const activityPeriodSummary = depositActivity.reduce(
+    (summary, point) => ({
+      amount: summary.amount + point.amount,
+      transactionCount: summary.transactionCount + point.transactionCount,
+    }),
+    { amount: 0, transactionCount: 0 }
+  );
+  const activityAxisLabels = Array.from({ length: 5 }, (_, index) =>
+    formatCompactAmount(activityTickStep * (4 - index))
+  );
+  const activityDateLabels = depositActivity.map((_, index) => {
+    const timeframeDays = Number.parseInt(chartTimeframe, 10);
+    const date = new Date();
+    const daysAgo = (timeframeDays * (depositActivity.length - index - 0.5)) / 7;
+    date.setTime(date.getTime() - daysAgo * 24 * 60 * 60 * 1000);
+    return chartTimeframe === "7D"
+      ? date.toLocaleDateString(undefined, { weekday: "short" })
+      : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  });
+  if (!dataLoaded) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-20 text-center">
+        <div className="rounded-3xl border border-slate-800 bg-[#111722] p-8 shadow-2xl">
+          {loading ? (
+            <>
+              <RefreshCw size={28} className="mx-auto animate-spin text-amber-400" />
+              <p className="mt-4 text-sm font-semibold text-white">Loading live admin data…</p>
+            </>
+          ) : (
+            <>
+              <AlertCircle size={28} className="mx-auto text-rose-400" />
+              <p className="mt-4 text-sm font-semibold text-white">Dashboard data could not be loaded.</p>
+              <p className="mt-2 text-xs text-slate-400">{feedback?.text}</p>
+              <button
+                type="button"
+                onClick={() => loadAdminData(chartTimeframe)}
+                className="mt-5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300"
+              >
+                Retry
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-7xl space-y-8 pb-20 animate-in fade-in duration-200">
@@ -778,11 +969,11 @@ export default function AdminDashboardPage() {
             <div className="flex items-center gap-3 pt-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 px-3 py-1 text-xs font-semibold text-emerald-400">
                 <span className="size-2 rounded-full bg-emerald-400 animate-pulse" />
-                Online &bull; Platform Operational
+                Live database data loaded
               </span>
               <button
                 type="button"
-                onClick={loadAdminData}
+                onClick={() => loadAdminData(chartTimeframe)}
                 title="Refresh platform datasets"
                 className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-medium text-slate-300 hover:bg-white/10 hover:text-white transition"
               >
@@ -854,13 +1045,13 @@ export default function AdminDashboardPage() {
       <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-2.5 overflow-x-auto pb-1 [scrollbar-width:thin] [scrollbar-color:#334155_transparent]">
         {[
           { id: "overview", label: "Overview", icon: Activity, badge: null },
-          { id: "approvals", label: "Approvals Hub", icon: CheckCircle2, badge: totalPendingRequests || 3 },
-          { id: "inbox", label: "Inbox & Escrow", icon: MessageSquare, badge: pendingEscrows.length || 5 },
+          { id: "approvals", label: "Approvals Hub", icon: CheckCircle2, badge: totalPendingRequests || null },
+          { id: "inbox", label: "Inbox & Escrow", icon: MessageSquare, badge: pendingEscrows.length || null },
           {
             id: "disputes",
             label: "Disputes",
             icon: ShieldAlert,
-            badge: disputesList.filter((d) => ["open", "under_review", "awaiting_information"].includes(d.status)).length || 2,
+            badge: pendingDisputes.length || null,
           },
           { id: "users", label: "Users", icon: Users, badge: null },
           { id: "channels", label: "Channels", icon: Layers, badge: null },
@@ -911,10 +1102,7 @@ export default function AdminDashboardPage() {
               </div>
               <div className="mt-4 flex items-baseline gap-3">
                 <span className="text-3xl font-extrabold text-white tracking-tight">
-                  {stats.totalUsers || 12}
-                </span>
-                <span className="text-xs font-bold text-emerald-400 flex items-center gap-0.5">
-                  &uarr; +12%
+                  {stats.totalUsers.toLocaleString()}
                 </span>
               </div>
               <p className="mt-2 text-xs text-slate-400">Total platform users</p>
@@ -930,10 +1118,7 @@ export default function AdminDashboardPage() {
               </div>
               <div className="mt-4 flex items-baseline gap-3">
                 <span className="text-3xl font-extrabold text-white tracking-tight">
-                  {stats.activeChannels || 12}
-                </span>
-                <span className="text-xs font-bold text-purple-300 flex items-center gap-0.5">
-                  &uarr; +0%
+                  {stats.activeChannels.toLocaleString()}
                 </span>
               </div>
               <p className="mt-2 text-xs text-slate-400">Active marketplace listings</p>
@@ -949,10 +1134,7 @@ export default function AdminDashboardPage() {
               </div>
               <div className="mt-4 flex items-baseline gap-3">
                 <span className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                  {stats.totalDeposited > 0 ? stats.totalDeposited.toLocaleString() : "21,000"} ETB
-                </span>
-                <span className="text-xs font-bold text-emerald-400 flex items-center gap-0.5">
-                  &uarr; +8%
+                  {stats.totalDeposited.toLocaleString()} ETB
                 </span>
               </div>
               <p className="mt-2 text-xs text-slate-400">Total successful deposits</p>
@@ -968,10 +1150,7 @@ export default function AdminDashboardPage() {
               </div>
               <div className="mt-4 flex items-baseline gap-3">
                 <span className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                  -{stats.totalWithdrawn > 0 ? stats.totalWithdrawn.toLocaleString() : "216"} ETB
-                </span>
-                <span className="text-xs font-bold text-rose-400 flex items-center gap-0.5">
-                  &darr; -2%
+                  -{stats.totalWithdrawn.toLocaleString()} ETB
                 </span>
               </div>
               <p className="mt-2 text-xs text-slate-400">Total payouts processed</p>
@@ -1001,80 +1180,43 @@ export default function AdminDashboardPage() {
 
                 {/* Action Items List */}
                 <div className="space-y-3 pt-3">
-                  {/* Item 1 */}
-                  <div
-                    onClick={() => setActiveTab("disputes")}
-                    className="flex items-center justify-between p-3 rounded-xl bg-white/[0.02] border border-white/[0.05] hover:bg-white/[0.05] hover:border-slate-700 transition cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="grid size-6 place-items-center rounded-full bg-rose-500 text-white font-bold text-xs shrink-0">
-                        1
-                      </span>
-                      <div>
-                        <p className="text-xs font-bold text-white">
-                          {disputesList.find((d) => ["open", "under_review"].includes(d.status))
-                            ? `Dispute Requires Review`
-                            : "Dispute Requires Review"}
-                        </p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          Order #{disputesList[0]?.order_id || 458} &bull; 2 hours ago
-                        </p>
-                      </div>
-                    </div>
-                    <span className="rounded-full bg-rose-500/10 text-rose-400 border border-rose-500/30 text-[11px] font-bold px-3 py-1">
-                      High
-                    </span>
-                  </div>
-
-                  {/* Item 2 */}
-                  <div
-                    onClick={() => setActiveTab("inbox")}
-                    className="flex items-center justify-between p-3 rounded-xl bg-white/[0.02] border border-white/[0.05] hover:bg-white/[0.05] hover:border-slate-700 transition cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="grid size-6 place-items-center rounded-full bg-blue-500 text-white font-bold text-xs shrink-0">
-                        2
-                      </span>
-                      <div>
-                        <p className="text-xs font-bold text-white">
-                          {escrowOrders.find((o) => o.status === "processing")
-                            ? `New Purchase Awaiting Delivery`
-                            : "New Purchase Awaiting Delivery"}
-                        </p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          Order #{escrowOrders[0]?.id || 462} &bull; 3 hours ago
-                        </p>
-                      </div>
-                    </div>
-                    <span className="rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/30 text-[11px] font-bold px-3 py-1">
-                      Medium
-                    </span>
-                  </div>
-
-                  {/* Item 3 */}
-                  <div
-                    onClick={() => setActiveTab("approvals")}
-                    className="flex items-center justify-between p-3 rounded-xl bg-white/[0.02] border border-white/[0.05] hover:bg-white/[0.05] hover:border-slate-700 transition cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="grid size-6 place-items-center rounded-full bg-emerald-500 text-white font-bold text-xs shrink-0">
-                        3
-                      </span>
-                      <div>
-                        <p className="text-xs font-bold text-white">
-                          {pendingChannels.length > 0
-                            ? `Admin Confirmation Needed`
-                            : "Admin Confirmation Needed"}
-                        </p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          Order #{pendingChannels[0]?.id ? 400 + pendingChannels[0].id : 467} &bull; 4 hours ago
-                        </p>
-                      </div>
-                    </div>
-                    <span className="rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 text-[11px] font-bold px-3 py-1">
-                      Low
-                    </span>
-                  </div>
+                  {pendingActionItems.length ? (
+                    pendingActionItems.slice(0, 4).map((item, index) => {
+                      const tone =
+                        item.color === "rose"
+                          ? { number: "bg-rose-500", badge: "border-rose-500/30 bg-rose-500/10 text-rose-400" }
+                          : item.color === "blue"
+                            ? { number: "bg-blue-500", badge: "border-blue-500/30 bg-blue-500/10 text-blue-400" }
+                            : { number: "bg-emerald-500", badge: "border-emerald-500/30 bg-emerald-500/10 text-emerald-400" };
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setActiveTab(item.tab)}
+                          className="flex w-full items-center justify-between gap-3 rounded-xl border border-white/[0.05] bg-white/[0.02] p-3 text-left transition hover:border-slate-700 hover:bg-white/[0.05]"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span className={`grid size-6 shrink-0 place-items-center rounded-full ${tone.number} text-xs font-bold text-white`}>
+                              {index + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-white">{item.title}</p>
+                              <p className="mt-0.5 truncate text-[11px] text-slate-400">
+                                {item.detail} &bull; {formatRelativeTime(item.createdAt)}
+                              </p>
+                            </div>
+                          </div>
+                          <span className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold ${tone.badge}`}>
+                            {item.priority}
+                          </span>
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <p className="rounded-xl border border-white/[0.05] bg-white/[0.02] p-4 text-center text-xs text-slate-400">
+                      No pending actions.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1101,7 +1243,8 @@ export default function AdminDashboardPage() {
                       <button
                         key={tf}
                         type="button"
-                        onClick={() => setChartTimeframe(tf)}
+                        onClick={() => void loadDepositActivity(tf)}
+                        disabled={activityLoading}
                         className={`px-3 py-1 rounded-md text-xs font-bold transition ${
                           chartTimeframe === tf
                             ? "bg-[#F3BA2F] text-slate-950 shadow-sm"
@@ -1114,7 +1257,7 @@ export default function AdminDashboardPage() {
                   </div>
                 </div>
 
-                {/* SVG Spline Line Chart matching image */}
+                {/* Approved deposits grouped by the selected period */}
                 <div className="relative mt-4 h-48 w-full">
                   <svg className="w-full h-full overflow-visible" viewBox="0 0 500 160" preserveAspectRatio="none">
                     <defs>
@@ -1124,65 +1267,66 @@ export default function AdminDashboardPage() {
                       </linearGradient>
                     </defs>
 
-                    {/* Horizontal Grid lines */}
-                    <line x1="35" y1="10" x2="490" y2="10" stroke="rgba(255,255,255,0.05)" strokeDasharray="3 3" />
-                    <line x1="35" y1="40" x2="490" y2="40" stroke="rgba(255,255,255,0.05)" strokeDasharray="3 3" />
-                    <line x1="35" y1="70" x2="490" y2="70" stroke="rgba(255,255,255,0.05)" strokeDasharray="3 3" />
-                    <line x1="35" y1="100" x2="490" y2="100" stroke="rgba(255,255,255,0.05)" strokeDasharray="3 3" />
-                    <line x1="35" y1="130" x2="490" y2="130" stroke="rgba(255,255,255,0.05)" strokeDasharray="3 3" />
+                    {activityAxisLabels.map((label, index) => {
+                      const y = 10 + index * 30;
+                      return (
+                        <g key={index}>
+                          <line x1="35" y1={y} x2="490" y2={y} stroke="rgba(255,255,255,0.05)" strokeDasharray="3 3" />
+                          <text x="5" y={y + 4} fill="#64748b" fontSize="10" fontWeight="600">{label}</text>
+                        </g>
+                      );
+                    })}
 
-                    {/* Y-Axis Labels */}
-                    <text x="5" y="14" fill="#64748b" fontSize="10" fontWeight="600">20K</text>
-                    <text x="5" y="44" fill="#64748b" fontSize="10" fontWeight="600">15K</text>
-                    <text x="5" y="74" fill="#64748b" fontSize="10" fontWeight="600">10K</text>
-                    <text x="5" y="104" fill="#64748b" fontSize="10" fontWeight="600">5K</text>
-                    <text x="10" y="134" fill="#64748b" fontSize="10" fontWeight="600">0K</text>
-
-                    {/* Area under line */}
-                    <path
-                      d="M 40 120 C 90 115, 120 70, 160 70 C 200 70, 230 85, 275 80 C 320 75, 350 40, 400 45 C 440 50, 460 20, 485 15 L 485 130 L 40 130 Z"
-                      fill="url(#chartGoldGrad)"
-                    />
-
-                    {/* Golden Smooth Line */}
-                    <path
-                      d="M 40 120 C 90 115, 120 70, 160 70 C 200 70, 230 85, 275 80 C 320 75, 350 40, 400 45 C 440 50, 460 20, 485 15"
-                      fill="none"
-                      stroke="#F3BA2F"
-                      strokeWidth="3.5"
-                      strokeLinecap="round"
-                    />
-
-                    {/* Data Point Nodes */}
-                    <circle cx="40" cy="120" r="4.5" fill="#F3BA2F" stroke="#0c121e" strokeWidth="2" />
-                    <circle cx="115" cy="80" r="4.5" fill="#F3BA2F" stroke="#0c121e" strokeWidth="2" />
-                    <circle cx="185" cy="72" r="4.5" fill="#F3BA2F" stroke="#0c121e" strokeWidth="2" />
-                    <circle cx="260" cy="81" r="4.5" fill="#F3BA2F" stroke="#0c121e" strokeWidth="2" />
-                    <circle cx="340" cy="60" r="4.5" fill="#F3BA2F" stroke="#0c121e" strokeWidth="2" />
-                    <circle cx="415" cy="48" r="4.5" fill="#F3BA2F" stroke="#0c121e" strokeWidth="2" />
-                    <circle cx="485" cy="15" r="5" fill="#F3BA2F" stroke="#fff" strokeWidth="2" className="animate-pulse" />
+                    {activityAreaPath && <path d={activityAreaPath} fill="url(#chartGoldGrad)" />}
+                    {activityLinePath && (
+                      <path
+                        d={activityLinePath}
+                        fill="none"
+                        stroke="#F3BA2F"
+                        strokeWidth="3.5"
+                        strokeLinecap="round"
+                      />
+                    )}
+                    {activityChartPoints.map((point, index) => (
+                      <circle
+                        key={point.bucket}
+                        cx={point.x}
+                        cy={point.y}
+                        r={index === activityChartPoints.length - 1 ? 5 : 4.5}
+                        fill="#F3BA2F"
+                        stroke={index === activityChartPoints.length - 1 ? "#fff" : "#0c121e"}
+                        strokeWidth="2"
+                      />
+                    ))}
                   </svg>
 
-                  {/* Featured Tooltip on Peak */}
-                  <div className="absolute -top-1 right-8 -translate-x-1/2 flex flex-col items-center pointer-events-none">
-                    <div className="rounded-lg bg-[#121824] border border-slate-700 px-2.5 py-1 text-xs shadow-xl flex items-center gap-1.5">
-                      <span className="font-bold text-white">
-                        {stats.totalDeposited > 0 ? `${stats.totalDeposited.toLocaleString()} ETB` : "21,000 ETB"}
-                      </span>
-                      <span className="text-[10px] font-bold text-emerald-400">+8%</span>
+                  {activityPeriodSummary.transactionCount > 0 && (
+                    <div className="absolute -top-1 right-8 -translate-x-1/2 flex flex-col items-center pointer-events-none">
+                      <div className="rounded-lg bg-[#121824] border border-slate-700 px-2.5 py-1 text-xs shadow-xl flex items-center gap-1.5">
+                        <span className="font-bold text-white">
+                          {activityPeriodSummary.amount.toLocaleString()} ETB
+                        </span>
+                        <span className="text-[10px] font-bold text-slate-400">
+                          {activityPeriodSummary.transactionCount} deposits
+                        </span>
+                      </div>
                     </div>
-                  </div>
+                  )}
+                  {activityLoading && (
+                    <div className="absolute inset-0 grid place-items-center bg-[#0c121e]/70 text-xs text-slate-300">
+                      Loading activity…
+                    </div>
+                  )}
+                  {!activityLoading && activityMax === 0 && (
+                    <div className="absolute inset-0 grid place-items-center text-xs text-slate-500">
+                      No approved deposits in this period.
+                    </div>
+                  )}
                 </div>
 
-                {/* X-Axis Day Labels */}
+                {/* X-Axis Period Labels */}
                 <div className="flex justify-between pl-8 pr-2 pt-3 text-[11px] font-medium text-slate-400">
-                  <span>Mon</span>
-                  <span>Tue</span>
-                  <span>Wed</span>
-                  <span>Thu</span>
-                  <span>Fri</span>
-                  <span>Sat</span>
-                  <span>Sun</span>
+                  {activityDateLabels.map((label, index) => <span key={index}>{label}</span>)}
                 </div>
               </div>
             </div>
@@ -1864,7 +2008,7 @@ export default function AdminDashboardPage() {
                 </Link>
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
-                {adminNotifications.slice(0, 4).map((n: any) => (
+                {adminNotifications.slice(0, 4).map((n) => (
                   <div key={n.id} className="rounded-xl border border-white/[0.06] bg-[#0b0f17] p-2.5 text-[11px]">
                     <p className="font-semibold text-white">{n.title}</p>
                     <p className="text-slate-400 line-clamp-2">{n.message}</p>
@@ -2467,7 +2611,7 @@ export default function AdminDashboardPage() {
                   if (data.success) {
                     setFeedback({ type: "success", text: "Channel listing published!" });
                     setNewChannelModal(false);
-                    loadAdminData();
+                    loadAdminData(chartTimeframe);
                   } else {
                     alert(data.error || "Failed to create channel");
                   }
