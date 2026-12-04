@@ -88,7 +88,7 @@ async function runPurchaseVerification() {
 
     const [sellerRes] = await pool.query<ResultSetHeader>(
       `INSERT INTO users (email, phone, password_hash, first_name, last_name, role, balance, locked_balance)
-       VALUES (?, '+251911000002', 'hashed_pass', 'Seller', 'Author', 'user', 0, 0)`,
+       VALUES (?, '+251911000002', 'hashed_pass', 'Seller', 'Author', 'user', 1000.00, 0)`,
       [sellerEmail]
     );
     sellerId = sellerRes.insertId;
@@ -273,6 +273,23 @@ async function runPurchaseVerification() {
       body: { channelId: activeDigitalChannelId },
     });
     assert(t7.status === 400 && t7.data?.error?.includes("own digital product listing"), "Test 7: Seller prohibited from purchasing own digital listing (400)");
+    const [sellerBalanceAfterSelfPurchase] = await pool.query<RowDataPacket[]>(
+      "SELECT balance, locked_balance FROM users WHERE id = ?",
+      [sellerId]
+    );
+    assert(
+      Number(sellerBalanceAfterSelfPurchase[0].balance) === 1000 &&
+        Number(sellerBalanceAfterSelfPurchase[0].locked_balance) === 0,
+      "Test 7.1: Rejected self-purchase does not deduct seller funds or lock escrow balance"
+    );
+    const [selfPurchaseOrders] = await pool.query<RowDataPacket[]>(
+      "SELECT id FROM escrow_orders WHERE channel_id = ? AND buyer_id = ?",
+      [activeDigitalChannelId, sellerId]
+    );
+    assert(
+      selfPurchaseOrders.length === 0,
+      "Test 7.2: Rejected self-purchase does not create an escrow order"
+    );
 
     // TEST 8: Missing distribution rights declaration blocks purchase (400)
     const t8 = await apiRequest("/api/escrow/order/digital", {
@@ -446,8 +463,8 @@ async function runPurchaseVerification() {
     const [uRowsAFinal] = await pool.query<RowDataPacket[]>("SELECT balance, locked_balance FROM users WHERE id = ?", [buyerAId]);
     const [uRowsSellerFinal] = await pool.query<RowDataPacket[]>("SELECT balance FROM users WHERE id = ?", [sellerId]);
     assert(
-      Number(uRowsAFinal[0].locked_balance) === 0 && Number(uRowsSellerFinal[0].balance) === 300,
-      "Test 14.3: Buyer A locked balance released to 0, Seller credited 300 ETB"
+      Number(uRowsAFinal[0].locked_balance) === 0 && Number(uRowsSellerFinal[0].balance) === 1300,
+      "Test 14.3: Buyer A locked balance released to 0, Seller credited 300 ETB (balance=1300)"
     );
 
     // CRITICAL: Verify listing is NOT marked 'sold' on admin approval!

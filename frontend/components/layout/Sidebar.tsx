@@ -199,7 +199,7 @@ export function SidebarNavigation({
   const { user, signedIn, mounted } = useAuth();
   const isAdmin = Boolean(mounted && signedIn && user?.role === "admin");
 
-  // Task 2: Live badge counts for Inbox and Notifications
+  // Live badge counts for Inbox and Notifications
   const [inboxCount, setInboxCount] = useState<number>(0);
   const [unreadNotifications, setUnreadNotifications] = useState<number>(0);
 
@@ -212,27 +212,19 @@ export function SidebarNavigation({
 
     const fetchBadgeCounts = async () => {
       try {
-        let escrowUnreadCount: number | null = null;
-        // 1. Fetch inbox message / active escrow trades count
+        // 1. Fetch unread inbox message count (new/unread messages from other participants,
+        //    tracked via escrow_order_reads last_read_at per user per order)
+        let escrowUnreadCount = 0;
         const inboxRes = await fetchBackend("escrow/unread-count");
         if (inboxRes.ok) {
           const data = await inboxRes.json();
           if (data.success && typeof data.count === "number") {
             escrowUnreadCount = data.count;
-            setInboxCount(data.count);
           }
         }
 
-        // 2. Fetch unread notifications count
-        const notifRes = await fetchBackend("user/notifications/unread-count");
-        if (notifRes.ok) {
-          const data = await notifRes.json();
-          if (data.success && typeof data.count === "number") {
-            setUnreadNotifications(data.count);
-          }
-        }
-
-        if (user?.role === "admin" && escrowUnreadCount !== null) {
+        if (user?.role === "admin") {
+          // Admin: badge shows unread support conversations, NOT total escrow orders
           const supportRes = await fetchBackend("support/conversations");
           if (supportRes.ok) {
             const supportData = await supportRes.json();
@@ -242,8 +234,19 @@ export function SidebarNavigation({
                   total + (Number(conversation.unread_count) || 0),
                 0
               );
-              setInboxCount(escrowUnreadCount + supportUnreadCount);
+              setInboxCount(supportUnreadCount);
             }
+          }
+        } else {
+          setInboxCount(escrowUnreadCount);
+        }
+
+        // 2. Fetch unread notifications count (user-specific, notification model)
+        const notifRes = await fetchBackend("user/notifications/unread-count");
+        if (notifRes.ok) {
+          const data = await notifRes.json();
+          if (data.success && typeof data.count === "number") {
+            setUnreadNotifications(data.count);
           }
         }
       } catch {}
@@ -251,7 +254,16 @@ export function SidebarNavigation({
 
     fetchBadgeCounts();
     const timer = setInterval(fetchBadgeCounts, 15000);
-    return () => clearInterval(timer);
+
+    // Refresh badge immediately when messages are read or new messages arrive elsewhere
+    const handleInboxUpdate = () => {
+      fetchBadgeCounts();
+    };
+    window.addEventListener("hulu_inbox_updated", handleInboxUpdate);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("hulu_inbox_updated", handleInboxUpdate);
+    };
   }, [mounted, signedIn, user?.id, user?.role]);
 
   const getBadgeCount = (item: NavigationEntry): number | undefined => {

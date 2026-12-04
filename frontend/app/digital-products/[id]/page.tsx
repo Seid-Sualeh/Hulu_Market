@@ -67,6 +67,7 @@ export default function DigitalProductDetailsPage({ params }: PageProps) {
 
   const handleInitiateBuy = () => {
     if (!product) return;
+    if (isOwner) return;
     if (!signedIn || !user) {
       router.push(`/auth?redirect=${encodeURIComponent(`/digital-products/${productId}`)}`);
       return;
@@ -79,6 +80,10 @@ export default function DigitalProductDetailsPage({ params }: PageProps) {
 
   const handleConfirmPurchase = async () => {
     if (!product) return;
+    if (isOwner) {
+      setPurchaseError("You can't purchase your own digital product listing.");
+      return;
+    }
     setPurchasing(true);
     setPurchaseError(null);
     setConflictOrderId(null);
@@ -531,7 +536,7 @@ export default function DigitalProductDetailsPage({ params }: PageProps) {
               {isOwner ? (
                 <div className="inline-flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs font-semibold text-amber-300">
                   <User className="size-4" />
-                  <span>Your Listing (Seller View — Direct Purchases Disabled)</span>
+                  <span>You can&apos;t purchase your own listing.</span>
                 </div>
               ) : (
                 <button

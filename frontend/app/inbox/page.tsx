@@ -59,6 +59,12 @@ interface P2POrder {
   createdAt: string;
 }
 
+interface EscrowOrderCounts {
+  processing: number;
+  completed: number;
+  cancelled: number;
+}
+
 interface DeliveryFileMeta {
   id: number;
   original_filename: string;
@@ -119,6 +125,11 @@ export default function InboxPage() {
   const [activeTab, setActiveTab] = useState<OrderTab>("processing");
   const [searchQuery, setSearchQuery] = useState("");
   const [orders, setOrders] = useState<P2POrder[]>([]);
+  const [orderCounts, setOrderCounts] = useState<EscrowOrderCounts>({
+    processing: 0,
+    completed: 0,
+    cancelled: 0,
+  });
   const [inboxDisputes, setInboxDisputes] = useState<DisputeSummary[]>([]);
   const [inboxNotifications, setInboxNotifications] = useState<InboxNotification[]>([]);
   const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);
@@ -206,6 +217,12 @@ export default function InboxPage() {
           createdAt: new Date(o.created_at).toLocaleDateString(),
         }));
         setOrders(mapped);
+        const counts = data.counts as Partial<EscrowOrderCounts> | undefined;
+        setOrderCounts({
+          processing: Number(counts?.processing) || 0,
+          completed: Number(counts?.completed) || 0,
+          cancelled: Number(counts?.cancelled) || 0,
+        });
 
         // Check if specific order is requested via URL query e.g. /inbox?orderId=123
         if (typeof window !== "undefined") {
@@ -232,6 +249,12 @@ export default function InboxPage() {
   useEffect(() => {
     loadOrders();
   }, [user?.id]);
+
+  useEffect(() => {
+    if (inboxSection === "escrow" && user?.id) {
+      void loadOrders();
+    }
+  }, [inboxSection, user?.id]);
 
   useEffect(() => {
     if (!user?.id || !["disputes", "notifications"].includes(inboxSection)) return;
@@ -420,7 +443,11 @@ export default function InboxPage() {
         setOrderMessages(data.messages);
       }
       // Mark this order's messages as read (clears unread badge for this order)
-      fetchBackend(`escrow/orders/${order.id}/mark-read`, { method: "POST" }).catch(() => {});
+      fetchBackend(`escrow/orders/${order.id}/mark-read`, { method: "POST" })
+        .then(() => {
+          window.dispatchEvent(new Event("hulu_inbox_updated"));
+        })
+        .catch(() => {});
       // Fetch participant online status
       const statusRes = await fetchBackend(`escrow/orders/${order.id}/participants-status`);
       const statusData = await statusRes.json();
@@ -748,10 +775,6 @@ export default function InboxPage() {
     return matchesTab && matchesSearch;
   });
 
-  const processingCount = orders.filter((o) => o.status === "processing" && !o.isClosed).length;
-  const successCount = orders.filter((o) => o.status === "success" || o.isClosed).length;
-  const cancelledCount = orders.filter((o) => o.status === "cancelled").length;
-
   const isBuyer = (order: P2POrder) => order.buyerId === Number(user?.id);
   const isSeller = (order: P2POrder) =>
     (order.sellerId != null && order.sellerId === Number(user?.id)) ||
@@ -867,9 +890,9 @@ export default function InboxPage() {
           >
             <Icon size={16} />
             {label}
-            {id === "escrow" && orders.length > 0 && (
+            {id === "escrow" && (
               <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${inboxSection === id ? "bg-black/10" : "bg-white/[0.08]"}`}>
-                {orders.length}
+                {orderCounts.processing}
               </span>
             )}
             {id === "disputes" && inboxDisputes.length > 0 && (

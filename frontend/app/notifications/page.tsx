@@ -152,7 +152,8 @@ export default function NotificationsPage() {
                 )}
               </div>
               <p className="text-xs text-slate-400 mt-1">
-                Updates on escrow payments, deposits, buyer inquiries, and order releases
+                Updates on escrow payments, deposits, buyer inquiries, and order
+                releases
               </p>
             </div>
           </div>
@@ -249,7 +250,9 @@ export default function NotificationsPage() {
         <div className="min-h-[380px]">
           {loading ? (
             <div className="bg-[#111722]/60 border border-slate-800/80 rounded-2xl p-12 text-center max-w-md mx-auto my-8">
-              <p className="text-xs text-slate-400 animate-pulse">Loading notifications...</p>
+              <p className="text-xs text-slate-400 animate-pulse">
+                Loading notifications...
+              </p>
             </div>
           ) : error ? (
             <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-6 text-center max-w-md mx-auto my-8 space-y-3">
@@ -274,13 +277,14 @@ export default function NotificationsPage() {
                   No notifications yet
                 </h3>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  We will notify you when there are updates on your listings, escrow orders, wallet payouts, or admin messages.
+                  We will notify you when there are updates on your listings,
+                  escrow orders, wallet payouts, or admin messages.
                 </p>
               </div>
 
               <div className="pt-2">
                 <Link
-                  href="/social-media"
+                  href="/marketplace"
                   className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#d4af37] hover:bg-[#c49e29] text-slate-950 font-bold text-xs uppercase tracking-wider transition-all"
                 >
                   <span>EXPLORE MARKETPLACE</span>
@@ -295,7 +299,9 @@ export default function NotificationsPage() {
                   key={notif.id}
                   onClick={() => markAsRead(notif.id)}
                   className={`p-4 md:p-5 flex items-start gap-4 transition-colors cursor-pointer group ${
-                    notif.read ? "hover:bg-[#161d2b]/60" : "bg-amber-500/[0.03] hover:bg-amber-500/[0.06]"
+                    notif.read
+                      ? "hover:bg-[#161d2b]/60"
+                      : "bg-amber-500/[0.03] hover:bg-amber-500/[0.06]"
                   }`}
                 >
                   {/* Type Icon */}
@@ -304,12 +310,12 @@ export default function NotificationsPage() {
                       notif.type === "escrow"
                         ? "bg-teal-500/10 border-teal-500/25 text-teal-400"
                         : notif.type === "dispute"
-                        ? "bg-rose-500/10 border-rose-500/25 text-rose-400"
-                        : notif.type === "wallet"
-                        ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-400"
-                        : notif.type === "marketplace"
-                        ? "bg-amber-500/10 border-amber-500/25 text-amber-400"
-                        : "bg-sky-500/10 border-sky-500/25 text-sky-400"
+                          ? "bg-rose-500/10 border-rose-500/25 text-rose-400"
+                          : notif.type === "wallet"
+                            ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-400"
+                            : notif.type === "marketplace"
+                              ? "bg-amber-500/10 border-amber-500/25 text-amber-400"
+                              : "bg-sky-500/10 border-sky-500/25 text-sky-400"
                     }`}
                   >
                     {notif.type === "escrow" ? (
@@ -369,7 +375,8 @@ export default function NotificationsPage() {
                     className="text-slate-600 hover:text-rose-400 p-1 rounded transition-colors opacity-0 group-hover:opacity-100"
                     title="Dismiss"
                   >
-                    <X className="w-4 h-4" />
+                    {/* <X className="w-4 h-4" /> */}
+                    Delete
                   </button>
                 </div>
               ))}

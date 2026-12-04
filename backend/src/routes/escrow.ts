@@ -246,24 +246,24 @@ escrowRouter.post("/order/digital", authenticateToken, async (req: Request, res:
       return;
     }
 
-    // 5. Mandatory Seller Distribution Rights Declaration
-    if (channel.agreed_declaration !== 1 && channel.agreed_declaration !== true) {
-      await conn.rollback();
-      res.status(400).json({
-        success: false,
-        error: "This listing cannot be purchased because the seller has not completed the mandatory copyright and distribution declaration.",
-      });
-      return;
-    }
-
     const targetSellerId = Number(channel.seller_id);
 
-    // 6. Prevent self-purchase
+    // 5. Prevent self-purchase before any order or wallet changes.
     if (targetSellerId && targetSellerId === bId) {
       await conn.rollback();
       res.status(400).json({
         success: false,
         error: "You cannot purchase your own digital product listing.",
+      });
+      return;
+    }
+
+    // 6. Mandatory Seller Distribution Rights Declaration
+    if (channel.agreed_declaration !== 1 && channel.agreed_declaration !== true) {
+      await conn.rollback();
+      res.status(400).json({
+        success: false,
+        error: "This listing cannot be purchased because the seller has not completed the mandatory copyright and distribution declaration.",
       });
       return;
     }
@@ -402,17 +402,39 @@ escrowRouter.get("/orders", authenticateToken, async (req: Request, res: Respons
     const targetUserId = req.user!.id;
 
     let query = "SELECT * FROM escrow_orders";
+    let countQuery = `
+      SELECT
+        COUNT(CASE WHEN status = 'processing' AND (is_closed IS NULL OR is_closed = FALSE) THEN 1 END) AS processing,
+        COUNT(CASE WHEN status = 'success' OR is_closed = TRUE THEN 1 END) AS completed,
+        COUNT(CASE WHEN status = 'cancelled' THEN 1 END) AS cancelled
+      FROM escrow_orders`;
     const params: (number | string)[] = [];
+    const countParams: (number | string)[] = [];
 
     if (!isAdmin) {
-      query += " WHERE buyer_id = ? OR seller_id = ?";
+      const accessFilter = " WHERE buyer_id = ? OR seller_id = ?";
+      query += accessFilter;
+      countQuery += accessFilter;
       params.push(targetUserId, targetUserId);
+      countParams.push(targetUserId, targetUserId);
     }
 
     query += " ORDER BY id DESC LIMIT 50";
 
-    const [orders] = await pool.query<RowDataPacket[]>(query, params);
-    res.json({ success: true, orders });
+    const [[orders], [countRows]] = await Promise.all([
+      pool.query<RowDataPacket[]>(query, params),
+      pool.query<RowDataPacket[]>(countQuery, countParams),
+    ]);
+    const counts = countRows[0];
+    res.json({
+      success: true,
+      orders,
+      counts: {
+        processing: Number(counts?.processing) || 0,
+        completed: Number(counts?.completed) || 0,
+        cancelled: Number(counts?.cancelled) || 0,
+      },
+    });
   } catch (error: unknown) {
     res.status(500).json({ success: false, error: (error as Error).message });
   }

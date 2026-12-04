@@ -1,28 +1,28 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import {
   BookOpen,
   Search,
-  SlidersHorizontal,
   X,
   FileText,
   Loader2,
   ChevronLeft,
   ChevronRight,
   Filter,
-  Sparkles,
-  ArrowUpDown,
   RotateCcw,
+  Sparkles,
   PlusCircle,
+  CheckCircle2,
+  GraduationCap,
+  LayoutGrid,
+  List,
 } from "lucide-react";
 import { fetchBackend } from "@/lib/api";
 import DigitalProductCard from "@/components/digital-products/DigitalProductCard";
 import type {
   DigitalProductItem,
-  DigitalSubcategory,
-  DigitalFileFormat,
   DigitalSortOption,
   DigitalPagination,
 } from "@/components/digital-products/types";
@@ -66,6 +66,7 @@ export default function DigitalProductsPage() {
   const [selectedFormat, setSelectedFormat] = useState<string>("all");
   const [selectedSort, setSelectedSort] = useState<DigitalSortOption>("newest");
   const [page, setPage] = useState<number>(1);
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [pagination, setPagination] = useState<DigitalPagination>({
     page: 1,
     limit: 12,
@@ -173,9 +174,9 @@ export default function DigitalProductsPage() {
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-8">
       {/* 1. Page Header & Hero */}
       <div className="relative overflow-hidden rounded-3xl border border-white/[0.08] bg-gradient-to-b from-[#141b27] via-[#0f141e] to-[#0a0d14] p-6 sm:p-10 shadow-2xl">
-        {/* Glow Accent */}
-        <div className="absolute -right-20 -top-20 size-72 rounded-full bg-[#D4AF37]/10 blur-3xl pointer-events-none" />
-        <div className="absolute -left-20 -bottom-20 size-72 rounded-full bg-teal-500/10 blur-3xl pointer-events-none" />
+        {/* Glow Accents */}
+        <div className="absolute -right-24 -top-24 size-96 rounded-full bg-[#D4AF37]/10 blur-[120px] pointer-events-none" />
+        <div className="absolute -left-24 -bottom-24 size-96 rounded-full bg-teal-500/10 blur-[120px] pointer-events-none" />
 
         <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
           <div className="max-w-2xl space-y-3">
@@ -200,6 +201,24 @@ export default function DigitalProductsPage() {
               <PlusCircle className="size-4" />
               <span>Sell Digital Product</span>
             </Link>
+          </div>
+
+          {/* Decorative hero assets (presentational only) */}
+          <div className="hidden md:flex items-center gap-4 opacity-60">
+            <div className="relative rounded-2xl p-2 bg-gradient-to-br from-slate-800 to-black border border-white/10 shadow-xl">
+              <GraduationCap className="size-12 text-[#D4AF37] drop-shadow-lg" />
+            </div>
+            <div className="flex flex-col gap-2">
+              <div className="w-10 h-10 rounded-lg border border-white/10 bg-slate-800/90 flex items-center justify-center">
+                <FileText className="size-5 text-rose-500" />
+              </div>
+              <div className="w-10 h-10 rounded-lg border border-white/10 bg-slate-800/90 flex items-center justify-center">
+                <FileText className="size-5 text-blue-500" />
+              </div>
+              <div className="w-10 h-10 rounded-lg border border-white/10 bg-slate-800/90 flex items-center justify-center">
+                <FileText className="size-5 text-emerald-500" />
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -298,9 +317,9 @@ export default function DigitalProductsPage() {
         </div>
       </div>
 
-      {/* 3. Results Summary */}
-      <div className="flex items-center justify-between text-xs text-slate-400 px-1">
-        <div>
+      {/* 3. Results Summary + View Toggle */}
+      <div className="flex items-center justify-between gap-4 text-xs text-slate-400 px-1">
+        <div className="flex items-center gap-2">
           {loading ? (
             <span className="inline-flex items-center gap-2">
               <Loader2 className="size-3 animate-spin text-[#D4AF37]" />
@@ -317,36 +336,76 @@ export default function DigitalProductsPage() {
             </span>
           )}
         </div>
+
         {pagination.totalPages > 1 && (
-          <span>
+          <span className="hidden md:block">
             Page <strong className="text-white">{pagination.page}</strong> of{" "}
             <strong className="text-white">{pagination.totalPages}</strong>
           </span>
         )}
+
+        {/* View Toggle: Grid / List */}
+        <div className="flex items-center gap-1 rounded-lg border border-white/[0.10] bg-[#0a0d14] px-0.5 py-0.5">
+          <button
+            type="button"
+            onClick={() => setViewMode("grid")}
+            aria-label="Grid view"
+            className={`p-1.5 rounded-md transition ${
+              viewMode === "grid"
+                ? "bg-[#D4AF37]/20 text-[#D4AF37] shadow-sm"
+                : "text-slate-400 hover:text-white hover:bg-white/5"
+            }`}
+          >
+            <LayoutGrid className="size-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("list")}
+            aria-label="List view"
+            className={`p-1.5 rounded-md transition ${
+              viewMode === "list"
+                ? "bg-[#D4AF37]/20 text-[#D4AF37] shadow-sm"
+                : "text-slate-400 hover:text-white hover:bg-white/5"
+            }`}
+          >
+            <List className="size-4" />
+          </button>
+        </div>
       </div>
 
-      {/* 4. Products Grid / Skeletons / Empty State */}
+      {/* 4. Products Grid / List / Skeletons / Empty State */}
       {loading ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div
+          className={`gap-4 ${viewMode === "list" ? "flex flex-col" : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"}`}
+        >
           {Array.from({ length: 6 }).map((_, idx) => (
             <div
               key={idx}
-              className="flex overflow-hidden rounded-2xl border border-white/[0.06] bg-[#111722] animate-pulse"
+              className={`relative overflow-hidden rounded-2xl border border-white/[0.06] bg-[#10151f] animate-pulse ${
+                viewMode === "list" ? "w-full max-w-3xl" : ""
+              }`}
             >
-              <div className="w-12 sm:w-16 bg-white/[0.04] shrink-0" />
-              <div className="flex-1 p-4 space-y-3.5">
-                <div className="flex items-start gap-3">
-                  <div className="w-14 h-20 sm:w-16 sm:h-22 rounded-xl bg-white/[0.06] shrink-0" />
-                  <div className="flex-1 space-y-2 pt-1">
-                    <div className="h-4 w-3/4 rounded bg-white/[0.08]" />
-                    <div className="h-3 w-1/2 rounded bg-white/[0.05]" />
-                    <div className="h-3 w-1/3 rounded bg-white/[0.05]" />
-                  </div>
-                </div>
-                <div className="h-12 w-full rounded-xl bg-white/[0.04]" />
-                <div className="flex justify-between items-center pt-2 border-t border-white/[0.06]">
-                  <div className="h-4 w-24 rounded bg-white/[0.05]" />
-                  <div className="h-6 w-20 rounded-xl bg-white/[0.08]" />
+              {/* Skeleton cover */}
+              <div className={`aspect-[16/10] w-full bg-slate-800/90 ${
+                viewMode === "list" ? "aspect-[4/3] h-40" : ""
+              }`} />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0a0d14] via-transparent to-transparent" />
+              <div className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-bold uppercase tracking-wide shadow bg-[#E42528] text-white">
+                <FileText size={10} className="size-4" />PDF
+              </div>
+              <div className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-emerald-500/90 px-2 py-0.5 text-[10px] font-bold text-white shadow">
+                <CheckCircle2 className="size-3" />
+                Verified
+              </div>
+
+              {/* Skeleton body */}
+              <div className="flex flex-1 flex-col gap-2 p-4">
+                <div className="h-5 w-3/4 rounded bg-white/[0.08]" />
+                <div className="h-4 w-full rounded bg-white/[0.06]" />
+                <div className="h-4 w-1/2 rounded bg-white/[0.05]" />
+                <div className="mt-auto border-t border-white/[0.06] pt-3 flex items-center gap-1 text-[11px] font-extrabold text-[#D4AF37]">
+                  <div className="h-5 w-12 rounded bg-[#D4AF37]" />
+                  <div className="h-5 w-8 rounded bg-[#D4AF37]/60" />
                 </div>
               </div>
             </div>
@@ -395,6 +454,14 @@ export default function DigitalProductsPage() {
               List an Ebook or Document
             </Link>
           </div>
+        </div>
+      ) : viewMode === "list" ? (
+        <div className="flex flex-col gap-3">
+          {products.map((product) => (
+            <div key={product.id} className="w-full max-w-3xl">
+              <DigitalProductCard key={product.id} product={product} />
+            </div>
+          ))}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
