@@ -1051,7 +1051,11 @@ export default function InboxPage() {
               {tab === "cancelled" && <XCircle size={15} />}
               <span>{tab === "processing" ? "Processing" : tab === "success" ? "Completed" : "Cancelled"}</span>
               <span className={`rounded-full px-1.5 text-[10px] ${activeTab === tab ? "bg-white/20 text-white" : "bg-white/[0.06] text-slate-400"}`}>
-                {tab === "processing" ? processingCount : tab === "success" ? successCount : cancelledCount}
+                {tab === "processing"
+                  ? orderCounts.processing
+                  : tab === "success"
+                  ? orderCounts.completed
+                  : orderCounts.cancelled}
               </span>
             </button>
           ))}
