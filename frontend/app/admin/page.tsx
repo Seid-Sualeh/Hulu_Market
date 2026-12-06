@@ -484,6 +484,11 @@ export default function AdminDashboardPage() {
           setEscrowChatMessages(data.messages);
         }
       }
+      fetchBackend(`escrow/orders/${order.id}/mark-read`, { method: "POST" })
+        .then(() => {
+          window.dispatchEvent(new Event("hulu_inbox_updated"));
+        })
+        .catch(() => {});
     } catch {
       // Ignore
     } finally {

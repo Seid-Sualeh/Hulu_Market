@@ -104,6 +104,7 @@ export default function NotificationsPage() {
     setServerUnreadCount(0);
     try {
       await fetchBackend("user/notifications/read-all", { method: "PATCH" });
+      window.dispatchEvent(new Event("hulu_notifications_updated"));
     } catch {}
   };
 
@@ -116,7 +117,11 @@ export default function NotificationsPage() {
       prev.map((item) => (item.id === id ? { ...item, read: true } : item))
     );
     const rawId = id.replace(/^notif-/, "");
-    fetchBackend(`user/notifications/${rawId}/read`, { method: "PATCH" }).catch(() => {});
+    fetchBackend(`user/notifications/${rawId}/read`, { method: "PATCH" })
+      .then(() => {
+        window.dispatchEvent(new Event("hulu_notifications_updated"));
+      })
+      .catch(() => {});
   };
 
   const deleteNotification = (id: string) => {

@@ -44,6 +44,7 @@ export default function SupportChatPanel({ isAdmin }: SupportChatPanelProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const prevSupportUnreadRef = useRef<number | null>(null);
 
   const loadConversations = useCallback(async (showLoading: boolean) => {
     if (!isAdmin) return;
@@ -55,6 +56,11 @@ export default function SupportChatPanel({ isAdmin }: SupportChatPanelProps) {
         throw new Error(data.error || "Could not load support conversations.");
       }
       const rows = data.conversations as SupportConversation[];
+      const totalUnread = rows.reduce((sum, item) => sum + (Number(item.unread_count) || 0), 0);
+      if (prevSupportUnreadRef.current !== null && prevSupportUnreadRef.current !== totalUnread) {
+        window.dispatchEvent(new Event("hulu_inbox_updated"));
+      }
+      prevSupportUnreadRef.current = totalUnread;
       setConversations(rows);
       setSelectedUserId((current) => current ?? rows[0]?.user_id ?? null);
       setLoadError(null);
@@ -88,6 +94,9 @@ export default function SupportChatPanel({ isAdmin }: SupportChatPanelProps) {
           ? current
           : nextMessages
       );
+      if (typeof data.markedReadCount === "number" && data.markedReadCount > 0) {
+        window.dispatchEvent(new Event("hulu_inbox_updated"));
+      }
       setLoadError(null);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "Could not load support messages.");

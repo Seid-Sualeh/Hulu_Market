@@ -1,20 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useAuth, signInUser, signOutUser } from "@/lib/auth";
-import { fetchBackend } from "@/lib/api";
+import { useAuth, signInUser, signOutUser, updateAuthProfileImage } from "@/lib/auth";
+import { fetchBackend, resolveImageUrl } from "@/lib/api";
 import {
   ArrowDownCircle,
   ArrowLeftRight,
   ArrowUpCircle,
   Bell,
+  Camera,
   ChevronRight,
   CreditCard,
   ExternalLink,
   Globe,
   Headphones,
   Heart,
+  ImagePlus,
   Info,
   Layers,
   LayoutDashboard,
@@ -26,11 +28,17 @@ import {
   Phone,
   RefreshCw,
   ShoppingBag,
+  Trash2,
+  Upload,
   User,
   Wallet,
   X,
   Zap,
 } from "lucide-react";
+
+const MAX_PHOTO_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+const ALLOWED_PHOTO_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+const ALLOWED_PHOTO_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 
 interface UserProfileData {
   id: number;
@@ -41,6 +49,7 @@ interface UserProfileData {
   balance: number;
   locked_balance: number;
   role: "user" | "admin";
+  profile_image_url?: string | null;
   created_at: string;
 }
 
@@ -54,9 +63,18 @@ export default function ProfilePage() {
 
   // Modals
   const [personalModalOpen, setPersonalModalOpen] = useState(false);
+  const [photoModalOpen, setPhotoModalOpen] = useState(false);
   const [languageModalOpen, setLanguageModalOpen] = useState(false);
   const [selectedLanguage, setSelectedLanguage] = useState("English");
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
+
+  // Profile photo state
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const [selectedPhotoFile, setSelectedPhotoFile] = useState<File | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [removingPhoto, setRemovingPhoto] = useState(false);
 
   // Edit form state
   const [firstName, setFirstName] = useState("");
@@ -88,6 +106,117 @@ export default function ProfilePage() {
     loadProfile();
   }, [user?.id]);
 
+  useEffect(() => {
+    return () => {
+      if (photoPreviewUrl) {
+        URL.revokeObjectURL(photoPreviewUrl);
+      }
+    };
+  }, [photoPreviewUrl]);
+
+  const closePhotoModal = () => {
+    setPhotoModalOpen(false);
+    setSelectedPhotoFile(null);
+    setPhotoError(null);
+    if (photoPreviewUrl) {
+      URL.revokeObjectURL(photoPreviewUrl);
+      setPhotoPreviewUrl(null);
+    }
+    if (photoInputRef.current) {
+      photoInputRef.current.value = "";
+    }
+  };
+
+  const handlePhotoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    setPhotoError(null);
+    if (!file) return;
+
+    const extIndex = file.name.lastIndexOf(".");
+    const ext = extIndex >= 0 ? file.name.slice(extIndex).toLowerCase() : "";
+    const mime = (file.type || "").toLowerCase();
+
+    if (!ALLOWED_PHOTO_EXTENSIONS.has(ext) || (mime && !ALLOWED_PHOTO_TYPES.has(mime))) {
+      setPhotoError("Please select a valid JPG, JPEG, PNG, or WEBP image file.");
+      if (photoInputRef.current) photoInputRef.current.value = "";
+      return;
+    }
+
+    if (file.size > MAX_PHOTO_SIZE_BYTES) {
+      setPhotoError("Image size must be 5 MB or less.");
+      if (photoInputRef.current) photoInputRef.current.value = "";
+      return;
+    }
+
+    if (photoPreviewUrl) {
+      URL.revokeObjectURL(photoPreviewUrl);
+    }
+    setSelectedPhotoFile(file);
+    setPhotoPreviewUrl(URL.createObjectURL(file));
+  };
+
+  const handleUploadPhoto = async () => {
+    if (!user?.id || !selectedPhotoFile) return;
+    setUploadingPhoto(true);
+    setPhotoError(null);
+    setFeedback(null);
+
+    try {
+      const formData = new FormData();
+      formData.append("file", selectedPhotoFile);
+
+      const res = await fetchBackend("user/profile/photo", {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setPhotoError(data?.error || "Failed to upload profile photo.");
+        return;
+      }
+
+      const newPhotoUrl: string | null = data.profile_image_url ?? data.profileImageUrl ?? null;
+      setProfileData((prev) => (prev ? { ...prev, profile_image_url: newPhotoUrl } : prev));
+      updateAuthProfileImage(newPhotoUrl);
+      await refreshUser?.();
+      setFeedback({ type: "success", text: "Profile photo updated successfully." });
+      closePhotoModal();
+    } catch {
+      setPhotoError("Network error uploading profile photo. Please try again.");
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    if (!user?.id) return;
+    setRemovingPhoto(true);
+    setPhotoError(null);
+    setFeedback(null);
+
+    try {
+      const res = await fetchBackend("user/profile/photo", {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setPhotoError(data?.error || "Failed to remove profile photo.");
+        return;
+      }
+
+      setProfileData((prev) => (prev ? { ...prev, profile_image_url: null } : prev));
+      updateAuthProfileImage(null);
+      await refreshUser?.();
+      setFeedback({ type: "success", text: "Profile photo removed." });
+      closePhotoModal();
+    } catch {
+      setPhotoError("Network error removing profile photo.");
+    } finally {
+      setRemovingPhoto(false);
+    }
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user?.id) return;
@@ -111,6 +240,10 @@ export default function ProfilePage() {
       if (data.success && data.user) {
         setProfileData(data.user);
         // Sync with local auth storage
+        const resolvedPhoto =
+          data.user.profile_image_url !== undefined
+            ? data.user.profile_image_url
+            : profileData?.profile_image_url ?? user.profileImageUrl ?? null;
         signInUser(
           data.user.email,
           `${data.user.first_name} ${data.user.last_name}`.trim(),
@@ -118,7 +251,8 @@ export default function ProfilePage() {
           user.token,
           data.user.id,
           Number(data.user.balance),
-          data.user.role
+          data.user.role,
+          resolvedPhoto
         );
         setFeedback({ type: "success", text: "Profile details updated successfully." });
         setPersonalModalOpen(false);
@@ -142,6 +276,9 @@ export default function ProfilePage() {
   const fullName = profileData
     ? `${profileData.first_name} ${profileData.last_name}`.trim() || user?.name || "User"
     : user?.name || "User";
+
+  const currentAvatarUrl = resolveImageUrl(profileData?.profile_image_url ?? user?.profileImageUrl) || "/logo.png";
+  const hasCustomAvatar = Boolean(profileData?.profile_image_url ?? user?.profileImageUrl);
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 pb-24">
@@ -169,17 +306,41 @@ export default function ProfilePage() {
         <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-amber-400/40 via-teal-400/60 to-cyan-500/40" />
 
         <div className="flex flex-col items-center text-center">
-          {/* Avatar with logo & ambient glow */}
+          {/* Avatar with custom photo or default logo & ambient glow */}
           <div className="relative mt-2">
             <div className="pointer-events-none absolute inset-0 rounded-full bg-teal-400/20 blur-xl" />
             <div className="relative grid size-24 place-items-center rounded-full overflow-hidden bg-slate-900 shadow-xl shadow-teal-950/50 ring-4 ring-amber-400/50">
               <img
-                src="/logo.png"
-                alt="Profile"
+                key={currentAvatarUrl}
+                src={currentAvatarUrl}
+                alt={fullName}
+                onError={(e) => {
+                  if (e.currentTarget.dataset.fallbackApplied) return;
+                  e.currentTarget.dataset.fallbackApplied = "1";
+                  e.currentTarget.src = "/logo.png";
+                }}
                 className="w-full h-full object-cover"
               />
             </div>
+            <button
+              type="button"
+              onClick={() => setPhotoModalOpen(true)}
+              aria-label="Update profile photo"
+              title="Update profile photo"
+              className="absolute -bottom-1 -right-1 grid size-8 place-items-center rounded-full border-2 border-[#111722] bg-amber-400 text-slate-950 shadow-lg hover:bg-amber-300 transition active:scale-95"
+            >
+              <Camera size={14} />
+            </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setPhotoModalOpen(true)}
+            className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[11px] font-semibold text-slate-300 hover:border-amber-400/40 hover:text-amber-300 transition"
+          >
+            <Camera size={12} className="text-amber-400" />
+            <span>{hasCustomAvatar ? "Change Profile Photo" : "Upload Profile Photo"}</span>
+          </button>
 
           {/* Name & Email from MySQL */}
           <h1 className="mt-4 text-xl font-bold tracking-tight text-white sm:text-2xl flex items-center gap-2">
@@ -248,6 +409,28 @@ export default function ProfilePage() {
         </div>
 
         <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#111722] divide-y divide-white/[0.05] shadow-md">
+          {/* Profile Photo */}
+          <button
+            type="button"
+            onClick={() => setPhotoModalOpen(true)}
+            className="flex w-full items-center justify-between p-3.5 transition hover:bg-white/[0.03]"
+          >
+            <div className="flex items-center gap-3">
+              <div className="grid size-8 place-items-center rounded-lg bg-amber-500/10 text-amber-400">
+                <Camera size={16} />
+              </div>
+              <span className="text-xs font-semibold text-white">
+                Profile Photo
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-slate-400 hidden sm:inline">
+                {hasCustomAvatar ? "Update or Remove" : "JPG, PNG, WEBP"}
+              </span>
+              <ChevronRight size={16} className="text-slate-500" />
+            </div>
+          </button>
+
           {/* Personal Details */}
           <button
             type="button"
@@ -554,6 +737,129 @@ export default function ProfilePage() {
           Hulu Market &bull; Secured with Escrow Protection
         </p>
       </div>
+
+      {/* MODAL: Profile Photo Upload */}
+      {photoModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#111722] p-6 shadow-2xl space-y-5">
+            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+              <div className="flex items-center gap-2">
+                <Camera size={18} className="text-amber-400" />
+                <h3 className="text-base font-bold text-white">
+                  Update Profile Photo
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={closePhotoModal}
+                className="text-slate-400 hover:text-white"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="flex flex-col items-center text-center space-y-4">
+              {/* Circular Preview */}
+              <div className="relative">
+                <div className="grid size-28 place-items-center rounded-full overflow-hidden bg-slate-900 ring-4 ring-amber-400/50 shadow-xl">
+                  <img
+                    key={photoPreviewUrl || currentAvatarUrl}
+                    src={photoPreviewUrl || currentAvatarUrl}
+                    alt="Profile preview"
+                    onError={(e) => {
+                      if (e.currentTarget.dataset.fallbackApplied) return;
+                      e.currentTarget.dataset.fallbackApplied = "1";
+                      e.currentTarget.src = "/logo.png";
+                    }}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                {photoPreviewUrl && (
+                  <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-bold text-slate-950 shadow">
+                    Preview
+                  </span>
+                )}
+              </div>
+
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handlePhotoFileChange}
+                className="hidden"
+              />
+
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                disabled={uploadingPhoto || removingPhoto}
+                className="w-full rounded-xl border border-dashed border-amber-500/40 bg-[#0c1017] px-4 py-4 text-xs text-slate-300 hover:border-amber-400 hover:bg-white/[0.03] transition flex flex-col items-center gap-2 disabled:opacity-50"
+              >
+                <ImagePlus size={22} className="text-amber-400" />
+                <span className="font-semibold text-white">
+                  {selectedPhotoFile ? "Choose a different image" : "Click to select an image"}
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  Supports JPG, JPEG, PNG, or WEBP up to 5 MB
+                </span>
+              </button>
+
+              {selectedPhotoFile && (
+                <div className="w-full rounded-xl border border-white/[0.06] bg-[#0c1017] px-3.5 py-2.5 flex items-center justify-between text-xs">
+                  <span className="truncate font-medium text-slate-200 max-w-[70%]">
+                    {selectedPhotoFile.name}
+                  </span>
+                  <span className="font-mono text-[11px] text-amber-300 shrink-0">
+                    {(selectedPhotoFile.size / 1024).toFixed(1)} KB
+                  </span>
+                </div>
+              )}
+
+              {photoError && (
+                <div className="w-full rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300 text-left">
+                  {photoError}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+              <div>
+                {hasCustomAvatar && (
+                  <button
+                    type="button"
+                    onClick={handleRemovePhoto}
+                    disabled={uploadingPhoto || removingPhoto}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                  >
+                    <Trash2 size={13} />
+                    <span>{removingPhoto ? "Removing..." : "Remove"}</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={closePhotoModal}
+                  disabled={uploadingPhoto || removingPhoto}
+                  className="rounded-xl border border-white/10 px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleUploadPhoto}
+                  disabled={!selectedPhotoFile || uploadingPhoto || removingPhoto}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300 shadow-md disabled:opacity-50"
+                >
+                  <Upload size={14} />
+                  <span>{uploadingPhoto ? "Uploading..." : "Upload & Save"}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL: Personal Details (Updates to MySQL) */}
       {personalModalOpen && (

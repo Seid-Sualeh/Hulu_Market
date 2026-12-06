@@ -17,7 +17,7 @@ import {
   type NavigationLink,
 } from "./navigation";
 import { useAuth } from "@/lib/auth";
-import { fetchBackend } from "@/lib/api";
+import { fetchBackend, resolveImageUrl } from "@/lib/api";
 import PwaInstallButton from "../pwa/PwaInstallButton";
 
 function isCurrentPath(pathname: string, href: string) {
@@ -143,6 +143,7 @@ export function UserProfileFooter({ onNavigate }: { onNavigate?: () => void }) {
   const { user } = useAuth();
   const displayName = user?.name || user?.email?.split("@")[0] || "My Account";
   const displayBalance = user?.balance ?? 0;
+  const avatarSrc = resolveImageUrl(user?.profileImageUrl) || "/logo.png";
 
   return (
     <div className="border-t border-white/[0.08] p-3 pt-4 space-y-3">
@@ -152,7 +153,17 @@ export function UserProfileFooter({ onNavigate }: { onNavigate?: () => void }) {
         className="flex items-center gap-3 px-2 py-1.5 rounded-xl bg-white/[0.02] border border-white/[0.05] hover:bg-white/[0.06] hover:border-amber-500/30 transition-all block"
       >
         <div className="grid size-9 shrink-0 place-items-center rounded-full overflow-hidden bg-slate-800 border border-amber-500/40 p-0.5">
-          <img src="/logo.png" alt="Profile" className="w-full h-full object-cover rounded-full" />
+          <img
+            key={avatarSrc}
+            src={avatarSrc}
+            alt="Profile"
+            onError={(e) => {
+              if (e.currentTarget.dataset.fallbackApplied) return;
+              e.currentTarget.dataset.fallbackApplied = "1";
+              e.currentTarget.src = "/logo.png";
+            }}
+            className="w-full h-full object-cover rounded-full"
+          />
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold text-white truncate">{displayName}</p>
@@ -212,38 +223,36 @@ export function SidebarNavigation({
 
     const fetchBadgeCounts = async () => {
       try {
-        // 1. Fetch unread inbox message count (new/unread messages from other participants,
-        //    tracked via escrow_order_reads last_read_at per user per order)
+        // 1. Fetch unread inbox message count for the authenticated user:
+        //    - Unread escrow chat messages (tracked per user per order via escrow_order_reads)
+        //    - Unread support messages (tracked via support_messages.is_read)
         let escrowUnreadCount = 0;
-        const inboxRes = await fetchBackend("escrow/unread-count");
-        if (inboxRes.ok) {
-          const data = await inboxRes.json();
+        let supportUnreadCount = 0;
+
+        const [escrowRes, supportRes, notifRes] = await Promise.all([
+          fetchBackend("escrow/unread-count").catch(() => null),
+          fetchBackend("support/unread-count").catch(() => null),
+          fetchBackend("user/notifications/unread-count").catch(() => null),
+        ]);
+
+        if (escrowRes && escrowRes.ok) {
+          const data = await escrowRes.json();
           if (data.success && typeof data.count === "number") {
             escrowUnreadCount = data.count;
           }
         }
 
-        if (user?.role === "admin") {
-          // Admin: badge shows unread support conversations, NOT total escrow orders
-          const supportRes = await fetchBackend("support/conversations");
-          if (supportRes.ok) {
-            const supportData = await supportRes.json();
-            if (supportData.success && Array.isArray(supportData.conversations)) {
-              const supportUnreadCount = supportData.conversations.reduce(
-                (total: number, conversation: { unread_count?: number | string }) =>
-                  total + (Number(conversation.unread_count) || 0),
-                0
-              );
-              setInboxCount(supportUnreadCount);
-            }
+        if (supportRes && supportRes.ok) {
+          const supportData = await supportRes.json();
+          if (supportData.success && typeof supportData.count === "number") {
+            supportUnreadCount = supportData.count;
           }
-        } else {
-          setInboxCount(escrowUnreadCount);
         }
 
-        // 2. Fetch unread notifications count (user-specific, notification model)
-        const notifRes = await fetchBackend("user/notifications/unread-count");
-        if (notifRes.ok) {
+        setInboxCount(escrowUnreadCount + supportUnreadCount);
+
+        // 2. Unread notifications count (user-specific, notification model)
+        if (notifRes && notifRes.ok) {
           const data = await notifRes.json();
           if (data.success && typeof data.count === "number") {
             setUnreadNotifications(data.count);
@@ -255,14 +264,16 @@ export function SidebarNavigation({
     fetchBadgeCounts();
     const timer = setInterval(fetchBadgeCounts, 15000);
 
-    // Refresh badge immediately when messages are read or new messages arrive elsewhere
+    // Refresh badges immediately when messages/notifications are read or arrive
     const handleInboxUpdate = () => {
       fetchBadgeCounts();
     };
     window.addEventListener("hulu_inbox_updated", handleInboxUpdate);
+    window.addEventListener("hulu_notifications_updated", handleInboxUpdate);
     return () => {
       clearInterval(timer);
       window.removeEventListener("hulu_inbox_updated", handleInboxUpdate);
+      window.removeEventListener("hulu_notifications_updated", handleInboxUpdate);
     };
   }, [mounted, signedIn, user?.id, user?.role]);
 

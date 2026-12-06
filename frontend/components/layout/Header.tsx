@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell, ChevronDown, Coins, PhoneCall, Send, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { fetchBackend } from "@/lib/api";
+import { fetchBackend, resolveImageUrl } from "@/lib/api";
 import PwaInstallButton from "../pwa/PwaInstallButton";
 
 export default function Header() {
@@ -53,7 +53,14 @@ export default function Header() {
 
     fetchNotificationsCount();
     const interval = setInterval(fetchNotificationsCount, 15000);
-    return () => clearInterval(interval);
+    const handleNotificationsUpdate = () => {
+      fetchNotificationsCount();
+    };
+    window.addEventListener("hulu_notifications_updated", handleNotificationsUpdate);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("hulu_notifications_updated", handleNotificationsUpdate);
+    };
   }, [mounted, signedIn, user?.id]);
 
   return (
@@ -143,7 +150,17 @@ export default function Header() {
                 className="flex items-center gap-2 rounded-full border border-amber-500/30 bg-[#121824] px-3 py-1 text-xs font-semibold text-slate-200 hover:border-amber-400/60 hover:text-white transition shadow-sm max-[420px]:gap-0 max-[420px]:px-1"
               >
                 <div className="grid size-6 place-items-center rounded-full overflow-hidden border border-amber-400/50 p-0.5">
-                  <img src="/logo.png" alt="Admin" className="w-full h-full object-cover rounded-full" />
+                  <img
+                    key={resolveImageUrl(user?.profileImageUrl) || "/logo.png"}
+                    src={resolveImageUrl(user?.profileImageUrl) || "/logo.png"}
+                    alt="Admin"
+                    onError={(e) => {
+                      if (e.currentTarget.dataset.fallbackApplied) return;
+                      e.currentTarget.dataset.fallbackApplied = "1";
+                      e.currentTarget.src = "/logo.png";
+                    }}
+                    className="w-full h-full object-cover rounded-full"
+                  />
                 </div>
                 <span className="max-[420px]:hidden">Admin</span>
                 <ChevronDown size={14} className="text-slate-400 max-[420px]:hidden" />
@@ -155,8 +172,14 @@ export default function Header() {
                 className="grid size-9 place-items-center rounded-full overflow-hidden border border-amber-400/60 p-0.5 hover:ring-2 hover:ring-amber-400/50 transition"
               >
                 <img
-                  src="/logo.png"
+                  key={resolveImageUrl(user?.profileImageUrl) || "/logo.png"}
+                  src={resolveImageUrl(user?.profileImageUrl) || "/logo.png"}
                   alt="Profile"
+                  onError={(e) => {
+                    if (e.currentTarget.dataset.fallbackApplied) return;
+                    e.currentTarget.dataset.fallbackApplied = "1";
+                    e.currentTarget.src = "/logo.png";
+                  }}
                   className="w-full h-full object-cover rounded-full"
                 />
               </Link>

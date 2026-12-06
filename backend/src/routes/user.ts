@@ -1,9 +1,94 @@
 import { Router, Request, Response } from "express";
+import multer from "multer";
+import path from "path";
+import fs from "fs";
+import crypto from "crypto";
+import rateLimit from "express-rate-limit";
 import type { RowDataPacket, ResultSetHeader } from "mysql2/promise";
 import { pool } from "../config/db.js";
 import { authenticateToken } from "../middleware/auth.js";
+import { getStorageAdapter } from "../services/storage.js";
+import { recordFailedCleanup } from "../services/storageCleanup.js";
+import {
+  validateProfileImageFile,
+  MAX_PROFILE_PHOTO_BYTES,
+} from "../services/imageValidator.js";
 
 export const userRouter = Router();
+
+const tempUploadDir = path.resolve("storage/tmp_uploads");
+if (!fs.existsSync(tempUploadDir)) {
+  fs.mkdirSync(tempUploadDir, { recursive: true, mode: 0o700 });
+}
+
+const profilePhotoUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, tempUploadDir),
+    filename: (_req, _file, cb) => {
+      cb(null, `avatar_${crypto.randomBytes(20).toString("hex")}.tmp`);
+    },
+  }),
+  limits: {
+    fileSize: MAX_PROFILE_PHOTO_BYTES,
+    files: 1,
+  },
+});
+
+const isProduction = process.env.NODE_ENV === "production";
+const profilePhotoUploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: isProduction ? 30 : 500,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  validate: {
+    keyGeneratorIpFallback: false,
+  },
+  keyGenerator: (req: Request): string => {
+    return req.user?.id ? `avatar_user_${req.user.id}` : (req.ip || "unknown");
+  },
+  message: {
+    success: false,
+    error: "Too many profile photo upload attempts. Please wait 15 minutes before trying again.",
+  },
+});
+
+const safeUnlink = async (filePath?: string): Promise<void> => {
+  if (filePath && fs.existsSync(filePath)) {
+    try {
+      await fs.promises.unlink(filePath);
+    } catch {
+      // ignore cleanup error
+    }
+  }
+};
+
+export function buildProfileImageUrl(
+  userId: number,
+  profileImageKey?: string | null,
+  profileImageUpdatedAt?: string | Date | null
+): string | null {
+  if (!profileImageKey) return null;
+  const ts = profileImageUpdatedAt ? new Date(profileImageUpdatedAt).getTime() : 0;
+  return ts > 0 && !Number.isNaN(ts)
+    ? `/api/user/profile-photo/${userId}?v=${ts}`
+    : `/api/user/profile-photo/${userId}`;
+}
+
+function serializeUserProfile(row: RowDataPacket) {
+  const profileImageUrl = buildProfileImageUrl(
+    Number(row.id),
+    row.profile_image_key as string | null | undefined,
+    row.profile_image_updated_at as string | Date | null | undefined
+  );
+  const safeRow = { ...row };
+  delete safeRow.profile_image_key;
+  delete safeRow.profile_image_updated_at;
+  return {
+    ...safeRow,
+    profile_image_url: profileImageUrl,
+    profileImageUrl,
+  };
+}
 
 /**
  * GET /api/user/stats
@@ -99,7 +184,7 @@ userRouter.get("/profile", authenticateToken, async (req: Request, res: Response
     const targetUserId = isAdmin && req.query.userId ? parseInt(String(req.query.userId), 10) : req.user!.id;
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      "SELECT id, first_name, last_name, email, phone, balance, locked_balance, role, created_at FROM users WHERE id = ? LIMIT 1",
+      "SELECT id, first_name, last_name, email, phone, balance, locked_balance, role, profile_image_key, profile_image_updated_at, created_at FROM users WHERE id = ? LIMIT 1",
       [targetUserId]
     );
 
@@ -108,7 +193,7 @@ userRouter.get("/profile", authenticateToken, async (req: Request, res: Response
       return;
     }
 
-    res.json({ success: true, user: rows[0] });
+    res.json({ success: true, user: serializeUserProfile(rows[0]) });
   } catch (error: unknown) {
     res.status(500).json({ success: false, error: (error as Error).message });
   }
@@ -163,15 +248,362 @@ userRouter.patch("/profile", authenticateToken, async (req: Request, res: Respon
     );
 
     const [updatedRows] = await pool.query<RowDataPacket[]>(
-      "SELECT id, first_name, last_name, email, phone, balance, locked_balance, role FROM users WHERE id = ? LIMIT 1",
+      "SELECT id, first_name, last_name, email, phone, balance, locked_balance, role, profile_image_key, profile_image_updated_at FROM users WHERE id = ? LIMIT 1",
       [targetUserId]
     );
 
     res.json({
       success: true,
       message: "Profile updated successfully.",
-      user: updatedRows[0],
+      user: serializeUserProfile(updatedRows[0]),
     });
+  } catch (error: unknown) {
+    res.status(500).json({ success: false, error: (error as Error).message });
+  }
+});
+
+/**
+ * POST /api/user/profile/photo
+ * Allows an authenticated user to upload and update strictly their own profile photo.
+ * Reuses the platform's private storage adapter and validates file extension, MIME, size, and binary image structure.
+ */
+userRouter.post(
+  "/profile/photo",
+  authenticateToken,
+  profilePhotoUploadLimiter,
+  (req: Request, res: Response): void => {
+    profilePhotoUpload.fields([
+      { name: "file", maxCount: 1 },
+      { name: "photo", maxCount: 1 },
+    ])(req, res, async (multerErr: unknown) => {
+      const filesMap = req.files as Record<string, Express.Multer.File[]> | undefined;
+      const allTempFiles = [
+        ...(filesMap?.file || []),
+        ...(filesMap?.photo || []),
+      ];
+
+      const cleanupAllTemps = async () => {
+        await Promise.all(allTempFiles.map((f) => safeUnlink(f.path)));
+      };
+
+      try {
+        if (multerErr) {
+          await cleanupAllTemps();
+          const err = multerErr as Error & { code?: string };
+          if (err.code === "LIMIT_FILE_SIZE") {
+            const mb = Math.round(MAX_PROFILE_PHOTO_BYTES / (1024 * 1024));
+            res.status(400).json({
+              success: false,
+              error: `Image size exceeds the maximum permitted limit of ${mb} MB.`,
+            });
+            return;
+          }
+          res.status(400).json({
+            success: false,
+            error: err.message || "Profile photo upload failed.",
+          });
+          return;
+        }
+
+        const actorUserId = req.user!.id;
+
+        // Strictly prevent updating another user's profile photo even if userId is passed in query/body
+        const requestedUserId =
+          req.body?.userId ?? req.body?.targetUserId ?? req.query?.userId;
+        if (
+          requestedUserId !== undefined &&
+          requestedUserId !== null &&
+          String(requestedUserId).trim() !== "" &&
+          Number(requestedUserId) !== actorUserId
+        ) {
+          await cleanupAllTemps();
+          res.status(403).json({
+            success: false,
+            error: "Access denied. You can only update your own profile photo.",
+          });
+          return;
+        }
+
+        if (allTempFiles.length !== 1) {
+          await cleanupAllTemps();
+          res.status(400).json({
+            success: false,
+            error:
+              allTempFiles.length === 0
+                ? "No image file was uploaded."
+                : "Only one profile photo may be uploaded at a time.",
+          });
+          return;
+        }
+
+        const uploadedFile = allTempFiles[0];
+        if (!uploadedFile.path || !fs.existsSync(uploadedFile.path)) {
+          await cleanupAllTemps();
+          res.status(400).json({ success: false, error: "No image file was uploaded." });
+          return;
+        }
+
+        const fileBuffer = await fs.promises.readFile(uploadedFile.path);
+        const validation = validateProfileImageFile(
+          fileBuffer,
+          uploadedFile.originalname,
+          uploadedFile.mimetype
+        );
+
+        if (!validation.valid) {
+          await cleanupAllTemps();
+          res.status(400).json({
+            success: false,
+            error: validation.error || "Invalid profile image file.",
+          });
+          return;
+        }
+
+        const storage = getStorageAdapter();
+        let putResult: { storageKey: string; bytesWritten: number; checksumSha256: string };
+        try {
+          putResult = await storage.putObject(fileBuffer, validation.ext!);
+        } catch (storageErr: unknown) {
+          await cleanupAllTemps();
+          console.error(
+            `[Profile Photo Storage Error] User #${actorUserId}:`,
+            (storageErr as Error).message
+          );
+          res.status(500).json({
+            success: false,
+            error: "Storage service temporarily unavailable. Please try again.",
+          });
+          return;
+        }
+
+        const conn = await pool.getConnection();
+        let oldStorageKey: string | null = null;
+        let updatedAt: Date | string = new Date();
+
+        try {
+          await conn.beginTransaction();
+
+          const [userRows] = await conn.query<RowDataPacket[]>(
+            "SELECT id, profile_image_key FROM users WHERE id = ? LIMIT 1 FOR UPDATE",
+            [actorUserId]
+          );
+
+          if (userRows.length === 0) {
+            await conn.rollback();
+            try {
+              await storage.deleteObject(putResult.storageKey);
+            } catch (delErr) {
+              await recordFailedCleanup(putResult.storageKey, null, (delErr as Error).message);
+            }
+            res.status(404).json({ success: false, error: "User not found." });
+            return;
+          }
+
+          oldStorageKey = (userRows[0].profile_image_key as string | null) || null;
+
+          await conn.query(
+            `UPDATE users SET
+              profile_image_key = ?,
+              profile_image_mime = ?,
+              profile_image_checksum = ?,
+              profile_image_updated_at = NOW(),
+              updated_at = NOW()
+             WHERE id = ?`,
+            [
+              putResult.storageKey,
+              validation.verifiedMimeType,
+              putResult.checksumSha256,
+              actorUserId,
+            ]
+          );
+
+          const [refreshed] = await conn.query<RowDataPacket[]>(
+            "SELECT profile_image_updated_at FROM users WHERE id = ? LIMIT 1",
+            [actorUserId]
+          );
+          if (refreshed[0]?.profile_image_updated_at) {
+            updatedAt = refreshed[0].profile_image_updated_at as Date | string;
+          }
+
+          await conn.commit();
+        } catch (dbErr) {
+          await conn.rollback();
+          try {
+            await storage.deleteObject(putResult.storageKey);
+          } catch (delErr) {
+            await recordFailedCleanup(putResult.storageKey, null, (delErr as Error).message);
+          }
+          console.error("[Profile Photo DB Error]:", dbErr);
+          res.status(500).json({
+            success: false,
+            error: "Failed to save profile photo.",
+          });
+          return;
+        } finally {
+          conn.release();
+        }
+
+        if (oldStorageKey && oldStorageKey !== putResult.storageKey) {
+          try {
+            await storage.deleteObject(oldStorageKey);
+          } catch (delErr) {
+            await recordFailedCleanup(oldStorageKey, null, (delErr as Error).message);
+          }
+        }
+
+        const profileImageUrl = buildProfileImageUrl(actorUserId, putResult.storageKey, updatedAt);
+
+        res.json({
+          success: true,
+          message: "Profile photo updated successfully.",
+          profile_image_url: profileImageUrl,
+          profileImageUrl,
+        });
+      } catch (err) {
+        console.error("[Profile Photo Upload Unexpected Error]:", err);
+        if (!res.headersSent) {
+          res.status(500).json({
+            success: false,
+            error: "Unexpected error uploading profile photo.",
+          });
+        }
+      } finally {
+        await cleanupAllTemps();
+      }
+    });
+  }
+);
+
+/**
+ * DELETE /api/user/profile/photo
+ * Removes the authenticated user's own custom profile photo.
+ */
+userRouter.delete("/profile/photo", authenticateToken, async (req: Request, res: Response): Promise<void> => {
+  const actorUserId = req.user!.id;
+  const requestedUserId = req.body?.userId ?? req.query?.userId;
+  if (
+    requestedUserId !== undefined &&
+    requestedUserId !== null &&
+    String(requestedUserId).trim() !== "" &&
+    Number(requestedUserId) !== actorUserId
+  ) {
+    res.status(403).json({
+      success: false,
+      error: "Access denied. You can only remove your own profile photo.",
+    });
+    return;
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const [rows] = await conn.query<RowDataPacket[]>(
+      "SELECT id, profile_image_key FROM users WHERE id = ? LIMIT 1 FOR UPDATE",
+      [actorUserId]
+    );
+
+    if (rows.length === 0) {
+      await conn.rollback();
+      res.status(404).json({ success: false, error: "User not found." });
+      return;
+    }
+
+    const oldStorageKey = (rows[0].profile_image_key as string | null) || null;
+
+    await conn.query(
+      `UPDATE users SET
+        profile_image_key = NULL,
+        profile_image_mime = NULL,
+        profile_image_checksum = NULL,
+        profile_image_updated_at = NULL,
+        updated_at = NOW()
+       WHERE id = ?`,
+      [actorUserId]
+    );
+
+    await conn.commit();
+
+    if (oldStorageKey) {
+      try {
+        const storage = getStorageAdapter();
+        await storage.deleteObject(oldStorageKey);
+      } catch (delErr) {
+        await recordFailedCleanup(oldStorageKey, null, (delErr as Error).message);
+      }
+    }
+
+    res.json({
+      success: true,
+      message: "Profile photo removed.",
+      profile_image_url: null,
+      profileImageUrl: null,
+    });
+  } catch (error: unknown) {
+    await conn.rollback();
+    res.status(500).json({ success: false, error: (error as Error).message });
+  } finally {
+    conn.release();
+  }
+});
+
+/**
+ * GET /api/user/profile-photo/:userId
+ * Streams a user's stored profile photo from the storage adapter with strict MIME/CSP headers and SHA-256 verification.
+ */
+userRouter.get("/profile-photo/:userId", async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = parseInt(String(req.params.userId || ""), 10);
+    if (isNaN(userId) || userId <= 0) {
+      res.status(400).json({ success: false, error: "Invalid user ID." });
+      return;
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      "SELECT profile_image_key, profile_image_mime, profile_image_checksum FROM users WHERE id = ? LIMIT 1",
+      [userId]
+    );
+
+    if (rows.length === 0 || !rows[0].profile_image_key) {
+      res.status(404).json({ success: false, error: "Profile photo not found." });
+      return;
+    }
+
+    const storageKey = String(rows[0].profile_image_key);
+    const mimeType = String(rows[0].profile_image_mime || "image/png");
+    const expectedChecksum = rows[0].profile_image_checksum ? String(rows[0].profile_image_checksum) : null;
+
+    if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType)) {
+      res.status(500).json({ success: false, error: "Stored profile photo has invalid media type." });
+      return;
+    }
+
+    const storage = getStorageAdapter();
+    let buffer: Buffer;
+    try {
+      buffer = await storage.getObject(storageKey);
+    } catch {
+      res.status(404).json({ success: false, error: "Profile photo file not found in storage." });
+      return;
+    }
+
+    if (expectedChecksum) {
+      const actualChecksum = crypto.createHash("sha256").update(buffer).digest("hex");
+      if (actualChecksum !== expectedChecksum) {
+        res.status(500).json({ success: false, error: "Profile photo integrity check failed." });
+        return;
+      }
+    }
+
+    res.setHeader("Content-Type", mimeType);
+    res.setHeader("Content-Length", String(buffer.length));
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+    res.setHeader(
+      "Cache-Control",
+      req.query.v ? "public, max-age=31536000, immutable" : "public, max-age=300"
+    );
+    res.end(buffer);
   } catch (error: unknown) {
     res.status(500).json({ success: false, error: (error as Error).message });
   }

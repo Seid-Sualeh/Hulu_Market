@@ -65,7 +65,8 @@ function SignUpContent() {
         data.token,
         data.user.id,
         data.user.balance,
-        data.user.role
+        data.user.role,
+        data.user.profileImageUrl ?? data.user.profile_image_url ?? null
       );
 
       router.push(redirect);

@@ -435,17 +435,19 @@ export async function initDatabase(): Promise<boolean> {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    // 8. Escrow message reads — tracks last-read timestamp per user per order (for unread badge)
+    // 8. Escrow message reads — tracks last-read timestamp & message ID per user per order (for unread badge)
     await conn.query(`
       CREATE TABLE IF NOT EXISTS escrow_order_reads (
         id INT AUTO_INCREMENT PRIMARY KEY,
         order_id INT NOT NULL,
         user_id INT NOT NULL,
         last_read_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        last_read_message_id INT NOT NULL DEFAULT 0,
         UNIQUE KEY uq_order_user_read (order_id, user_id),
         INDEX idx_reads_user (user_id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
+    await safeAddColumn(conn, "escrow_order_reads", "last_read_message_id", "INT NOT NULL DEFAULT 0");
 
     // 9. Digital Product Original Files (Secure Private Storage Metadata)
     await conn.query(`
@@ -642,6 +644,12 @@ export async function initDatabase(): Promise<boolean> {
 
     // Migrate: add last_seen to users for online/offline indicator
     await safeAddColumn(conn, "users", "last_seen", "TIMESTAMP NULL DEFAULT NULL");
+
+    // Migrate: add profile photo storage metadata columns to users
+    await safeAddColumn(conn, "users", "profile_image_key", "VARCHAR(255) NULL DEFAULT NULL");
+    await safeAddColumn(conn, "users", "profile_image_mime", "VARCHAR(64) NULL DEFAULT NULL");
+    await safeAddColumn(conn, "users", "profile_image_checksum", "VARCHAR(64) NULL DEFAULT NULL");
+    await safeAddColumn(conn, "users", "profile_image_updated_at", "TIMESTAMP NULL DEFAULT NULL");
 
     // Seed default admin account if not already present
     const [existingAdmins]: [any[], any] = await conn.query(

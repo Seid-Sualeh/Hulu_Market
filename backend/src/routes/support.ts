@@ -5,6 +5,34 @@ import { authenticateToken, requireAdmin } from "../middleware/auth.js";
 
 export const supportRouter = Router();
 
+supportRouter.get("/unread-count", authenticateToken, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const isAdmin = req.user?.role === "admin";
+    if (isAdmin) {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT COUNT(*) AS count
+         FROM support_messages sm
+         JOIN users u ON u.id = sm.user_id AND u.role = 'user'
+         WHERE sm.sender_role = 'user' AND sm.is_read = FALSE`
+      );
+      res.json({ success: true, count: Number(rows[0]?.count) || 0 });
+      return;
+    }
+
+    const userId = req.user!.id;
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS count
+       FROM support_messages
+       WHERE user_id = ? AND sender_role = 'admin' AND is_read = FALSE`,
+      [userId]
+    );
+    res.json({ success: true, count: Number(rows[0]?.count) || 0 });
+  } catch (error: unknown) {
+    console.error("[Support Unread Count Error]:", error);
+    res.status(500).json({ success: false, error: "Could not load unread support count." });
+  }
+});
+
 supportRouter.get("/conversations", requireAdmin, async (_req: Request, res: Response): Promise<void> => {
   try {
     const [rows] = await pool.query<RowDataPacket[]>(
@@ -60,7 +88,7 @@ supportRouter.get("/messages", authenticateToken, async (req: Request, res: Resp
     }
 
     const otherRole = req.user!.role === "admin" ? "user" : "admin";
-    await pool.query(
+    const [markResult] = await pool.query<ResultSetHeader>(
       "UPDATE support_messages SET is_read = TRUE WHERE user_id = ? AND sender_role = ? AND is_read = FALSE",
       [userId, otherRole]
     );
@@ -75,7 +103,11 @@ supportRouter.get("/messages", authenticateToken, async (req: Request, res: Resp
        LIMIT 200`,
       [userId]
     );
-    res.json({ success: true, messages: rows.reverse() });
+    res.json({
+      success: true,
+      messages: rows.reverse(),
+      markedReadCount: markResult?.affectedRows ?? 0,
+    });
   } catch (error: unknown) {
     console.error("[Support Messages Error]:", error);
     res.status(500).json({ success: false, error: "Could not load support messages." });

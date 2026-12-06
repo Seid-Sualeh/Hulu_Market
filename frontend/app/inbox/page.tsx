@@ -144,6 +144,7 @@ export default function InboxPage() {
   const [sendingMessage, setSendingMessage] = useState(false);
   const [confirmingCompletion, setConfirmingCompletion] = useState(false);
   const orderMessagesContainerRef = useRef<HTMLDivElement>(null);
+  const lastOrderMsgIdRef = useRef<number>(0);
 
   // Voice recording
   const [isRecording, setIsRecording] = useState(false);
@@ -313,6 +314,7 @@ export default function InboxPage() {
         item.id === notificationId ? { ...item, is_read: true } : item
       ));
       setNotificationUnreadCount((count) => Math.max(0, count - 1));
+      window.dispatchEvent(new Event("hulu_notifications_updated"));
     } catch (error) {
       setSectionError(error instanceof Error ? error.message : "Could not mark notification as read.");
     }
@@ -440,6 +442,7 @@ export default function InboxPage() {
       const res = await fetchBackend(`escrow/orders/${order.id}/messages`);
       const data = await res.json();
       if (data.success && Array.isArray(data.messages)) {
+        lastOrderMsgIdRef.current = data.messages.at(-1)?.id || 0;
         setOrderMessages(data.messages);
       }
       // Mark this order's messages as read (clears unread badge for this order)
@@ -501,7 +504,9 @@ export default function InboxPage() {
       });
       const data = await res.json();
       if (data.success && data.createdMessage) {
+        lastOrderMsgIdRef.current = Number(data.createdMessage.id) || lastOrderMsgIdRef.current;
         setOrderMessages((prev) => [...prev, data.createdMessage]);
+        window.dispatchEvent(new Event("hulu_inbox_updated"));
       }
     } catch {
       alert("Failed to send message.");
@@ -790,12 +795,16 @@ export default function InboxPage() {
         const data = await res.json();
         if (data.success && Array.isArray(data.messages)) {
           const nextMessages = data.messages as EscrowMessage[];
-          setOrderMessages((current) =>
-            current.length === nextMessages.length &&
-            current.every((message, index) => message.id === nextMessages[index]?.id)
-              ? current
-              : nextMessages
-          );
+          const latestId = nextMessages.at(-1)?.id || 0;
+          if (latestId !== lastOrderMsgIdRef.current) {
+            lastOrderMsgIdRef.current = latestId;
+            setOrderMessages(nextMessages);
+            fetchBackend(`escrow/orders/${selectedOrder.id}/mark-read`, { method: "POST" })
+              .then(() => {
+                window.dispatchEvent(new Event("hulu_inbox_updated"));
+              })
+              .catch(() => {});
+          }
         }
         // Also refresh deliveries if digital
         if (selectedOrder.listingType === "ebooks-digital") {

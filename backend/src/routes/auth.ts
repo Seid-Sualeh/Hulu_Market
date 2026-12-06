@@ -5,6 +5,7 @@ import jwt from "jsonwebtoken";
 import type { RowDataPacket, ResultSetHeader } from "mysql2/promise";
 import { pool } from "../config/db.js";
 import { getJwtSecret } from "../middleware/auth.js";
+import { buildProfileImageUrl } from "./user.js";
 
 export const authRouter = Router();
 
@@ -27,6 +28,8 @@ interface UserRow extends RowDataPacket {
   balance: number;
   locked_balance: number;
   role: string;
+  profile_image_key?: string | null;
+  profile_image_updated_at?: string | Date | null;
   created_at: string;
 }
 
@@ -104,6 +107,8 @@ authRouter.post("/signup", async (req: Request, res: Response): Promise<void> =>
         balance: 0,
         lockedBalance: 0,
         role: "user",
+        profileImageUrl: null,
+        profile_image_url: null,
       },
     });
   } catch (error: unknown) {
@@ -163,6 +168,12 @@ authRouter.post("/signin", async (req: Request, res: Response): Promise<void> =>
       { expiresIn: "30d" }
     );
 
+    const profileImageUrl = buildProfileImageUrl(
+      user.id,
+      user.profile_image_key,
+      user.profile_image_updated_at
+    );
+
     res.json({
       success: true,
       message: "Signed in successfully",
@@ -177,6 +188,8 @@ authRouter.post("/signin", async (req: Request, res: Response): Promise<void> =>
         balance: Number(user.balance) || 0,
         lockedBalance: Number(user.locked_balance) || 0,
         role: user.role,
+        profileImageUrl,
+        profile_image_url: profileImageUrl,
       },
     });
   } catch (error: unknown) {

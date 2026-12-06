@@ -442,8 +442,8 @@ escrowRouter.get("/orders", authenticateToken, async (req: Request, res: Respons
 
 /**
  * GET /api/escrow/unread-count
- * Returns count of UNREAD messages from other participants across all active escrow orders.
- * Uses escrow_order_reads table to track last-read timestamp per user per order.
+ * Returns count of UNREAD messages from other participants across active non-closed escrow orders.
+ * Uses escrow_order_reads table (last_read_message_id & last_read_at) per authenticated user per order.
  */
 escrowRouter.get("/unread-count", authenticateToken, async (req: Request, res: Response): Promise<void> => {
   try {
@@ -451,25 +451,43 @@ escrowRouter.get("/unread-count", authenticateToken, async (req: Request, res: R
     const isAdmin = req.user?.role === "admin";
 
     if (isAdmin) {
-      // Admin sees count of active processing orders
-      const [rows] = await pool.query<RowDataPacket[]>(
-        "SELECT COUNT(*) AS count FROM escrow_orders WHERE status = 'processing' AND is_closed = FALSE"
+      // Admin sees count of unread participant messages across open active escrow orders (NOT total order count)
+      const [unreadRows] = await pool.query<RowDataPacket[]>(
+        `SELECT COUNT(DISTINCT m.id) AS unreadCount
+         FROM escrow_messages m
+         JOIN escrow_orders o ON m.order_id = o.id
+         LEFT JOIN escrow_order_reads r ON r.order_id = m.order_id AND r.user_id = ?
+         WHERE o.is_closed = FALSE
+           AND o.status = 'processing'
+           AND m.sender_id > 0
+           AND m.sender_role != 'admin'
+           AND m.sender_id != ?
+           AND (
+             r.id IS NULL
+             OR (COALESCE(r.last_read_message_id, 0) > 0 AND m.id > r.last_read_message_id)
+             OR (COALESCE(r.last_read_message_id, 0) = 0 AND (r.last_read_at IS NULL OR m.created_at > r.last_read_at))
+           )`,
+        [targetUserId, targetUserId]
       );
-      res.json({ success: true, count: Number(rows[0]?.count) || 0 });
+      res.json({ success: true, count: Number(unreadRows[0]?.unreadCount) || 0 });
       return;
     }
 
-    // Count messages that arrived AFTER the user last read each order chat
-    // (messages from other participants only)
+    // Count unread messages from other human participants (buyer, seller, or admin) that arrived after last read
     const [unreadRows] = await pool.query<RowDataPacket[]>(
       `SELECT COUNT(DISTINCT m.id) AS unreadCount
        FROM escrow_messages m
        JOIN escrow_orders o ON m.order_id = o.id
        LEFT JOIN escrow_order_reads r ON r.order_id = m.order_id AND r.user_id = ?
        WHERE (o.buyer_id = ? OR o.seller_id = ?)
+         AND m.sender_id > 0
          AND m.sender_id != ?
          AND o.is_closed = FALSE
-         AND (r.last_read_at IS NULL OR m.created_at > r.last_read_at)`,
+         AND (
+           r.id IS NULL
+           OR (COALESCE(r.last_read_message_id, 0) > 0 AND m.id > r.last_read_message_id)
+           OR (COALESCE(r.last_read_message_id, 0) = 0 AND (r.last_read_at IS NULL OR m.created_at > r.last_read_at))
+         )`,
       [targetUserId, targetUserId, targetUserId, targetUserId]
     );
 
@@ -525,26 +543,50 @@ escrowRouter.get("/orders/:id/messages", authenticateToken, async (req: Request,
 
 /**
  * POST /api/escrow/orders/:id/mark-read
- * Updates the user's last-read timestamp for an order chat (clears unread badge).
+ * Updates the authenticated participant's last-read message ID & timestamp for an order chat.
  */
 escrowRouter.post("/orders/:id/mark-read", authenticateToken, async (req: Request, res: Response): Promise<void> => {
   try {
     const orderId = parseInt(req.params.id as string, 10);
-    if (isNaN(orderId)) {
+    if (isNaN(orderId) || orderId <= 0) {
       res.status(400).json({ success: false, error: "Invalid order ID." });
       return;
     }
 
     const userId = req.user!.id;
+    const isAdmin = req.user!.role === "admin";
+
+    const [orderRows] = await pool.query<RowDataPacket[]>(
+      "SELECT buyer_id, seller_id FROM escrow_orders WHERE id = ? LIMIT 1",
+      [orderId]
+    );
+    if (orderRows.length === 0) {
+      res.status(404).json({ success: false, error: "Escrow trade not found." });
+      return;
+    }
+
+    const order = orderRows[0];
+    if (!isAdmin && userId !== Number(order.buyer_id) && userId !== Number(order.seller_id)) {
+      res.status(403).json({ success: false, error: "Access denied. You are not a participant in this trade." });
+      return;
+    }
+
+    const [maxRows] = await pool.query<RowDataPacket[]>(
+      "SELECT COALESCE(MAX(id), 0) AS maxId FROM escrow_messages WHERE order_id = ?",
+      [orderId]
+    );
+    const maxMessageId = Number(maxRows[0]?.maxId) || 0;
 
     await pool.query(
-      `INSERT INTO escrow_order_reads (order_id, user_id, last_read_at)
-       VALUES (?, ?, NOW())
-       ON DUPLICATE KEY UPDATE last_read_at = NOW()`,
-      [orderId, userId]
+      `INSERT INTO escrow_order_reads (order_id, user_id, last_read_at, last_read_message_id)
+       VALUES (?, ?, NOW(), ?)
+       ON DUPLICATE KEY UPDATE
+         last_read_at = NOW(),
+         last_read_message_id = GREATEST(COALESCE(last_read_message_id, 0), VALUES(last_read_message_id))`,
+      [orderId, userId, maxMessageId]
     );
 
-    res.json({ success: true });
+    res.json({ success: true, lastReadMessageId: maxMessageId });
   } catch (error: unknown) {
     res.status(500).json({ success: false, error: (error as Error).message });
   }
@@ -705,6 +747,16 @@ escrowRouter.post("/orders/:id/messages", authenticateToken, async (req: Request
         messageType || "text",
         attachmentUrl || null,
       ]
+    );
+
+    // Advance sender's own read cursor to the message they just sent
+    await conn.query(
+      `INSERT INTO escrow_order_reads (order_id, user_id, last_read_at, last_read_message_id)
+       VALUES (?, ?, NOW(), ?)
+       ON DUPLICATE KEY UPDATE
+         last_read_at = NOW(),
+         last_read_message_id = GREATEST(COALESCE(last_read_message_id, 0), VALUES(last_read_message_id))`,
+      [orderId, currentUserId, result.insertId]
     );
 
     await conn.commit();

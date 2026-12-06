@@ -13,6 +13,7 @@ export interface AuthUser {
   balance?: number;
   token?: string;
   role?: string;
+  profileImageUrl?: string | null;
   signedIn: boolean;
 }
 
@@ -53,7 +54,8 @@ export function signInUser(
   token?: string,
   id?: number | string,
   balance?: number,
-  role = "user"
+  role = "user",
+  profileImageUrl?: string | null
 ): void {
   if (typeof window === "undefined") return;
   const user: AuthUser = {
@@ -64,12 +66,25 @@ export function signInUser(
     token,
     balance: balance ?? 0,
     role,
+    profileImageUrl: profileImageUrl ?? null,
     signedIn: true,
   };
   localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
   if (token) {
     localStorage.setItem("hulu_token", token);
   }
+  window.dispatchEvent(new Event("hulu_auth_state_changed"));
+}
+
+export function updateAuthProfileImage(profileImageUrl: string | null): void {
+  if (typeof window === "undefined") return;
+  const current = getAuthUser();
+  if (!current) return;
+  const updated: AuthUser = {
+    ...current,
+    profileImageUrl,
+  };
+  localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(updated));
   window.dispatchEvent(new Event("hulu_auth_state_changed"));
 }
 
@@ -94,6 +109,12 @@ export async function refreshUser(): Promise<AuthUser | null> {
         role: data.user.role || current.role,
         name: `${data.user.first_name} ${data.user.last_name}`.trim() || current.name,
         phone: data.user.phone || current.phone,
+        profileImageUrl:
+          data.user.profile_image_url !== undefined
+            ? data.user.profile_image_url
+            : data.user.profileImageUrl !== undefined
+            ? data.user.profileImageUrl
+            : current.profileImageUrl ?? null,
       };
       localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(updated));
       window.dispatchEvent(new Event("hulu_auth_state_changed"));

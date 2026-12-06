@@ -49,7 +49,8 @@ function SignInContent() {
         data.token,
         data.user.id,
         data.user.balance,
-        data.user.role
+        data.user.role,
+        data.user.profileImageUrl ?? data.user.profile_image_url ?? null
       );
 
       if (data.user.role === "admin") {
