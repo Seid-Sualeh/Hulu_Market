@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useRef, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDownAZ, ArrowUpDown, Coins, Filter, Loader2, Search, SlidersHorizontal, Users, X, Zap } from "lucide-react";
+import { ArrowDownAZ, ArrowUpDown, Coins, Filter, Loader2, Search, ShieldCheck, SlidersHorizontal, Users, X, Zap } from "lucide-react";
 import PlatformFilter from "@/components/social-media/PlatformFilter";
 import ChannelCard from "@/components/social-media/ChannelCard";
 import ChannelDetailPage from "@/components/social-media/ChannelDetailPage";
@@ -30,6 +30,11 @@ export default function SocialMediaPage() {
   const [purchaseSuccess, setPurchaseSuccess] = useState<string | null>(null);
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
   const [buyingChannelId, setBuyingChannelId] = useState<string | null>(null);
+  const [redirectingToEscrow, setRedirectingToEscrow] = useState<{
+    orderId: number;
+    channelName: string;
+  } | null>(null);
+  const redirectTimerRef = useRef<number | null>(null);
   const [dbChannels, setDbChannels] = useState<ChannelItem[]>([]);
   const [loadingChannels, setLoadingChannels] = useState(true);
   const [sortBy, setSortBy] = useState<SortOption>("default");
@@ -40,6 +45,14 @@ export default function SocialMediaPage() {
     channelName: string;
     price: number;
   } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current !== null) {
+        window.clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     refreshUser?.();
@@ -231,10 +244,19 @@ export default function SocialMediaPage() {
         try { localStorage.removeItem("hulu_pending_buy"); } catch {}
         setPendingBuy(null);
         refreshUser?.();
+        setRedirectingToEscrow({
+          orderId: Number(data.orderId),
+          channelName: channel.name,
+        });
         setPurchaseSuccess(
-          `Escrow trade #${data.orderId} created for "${channel.name}"! Redirecting to your Inbox...`
+          `Escrow trade #${data.orderId} created for "${channel.name}"! Redirecting to Escrow Orders...`
         );
-        setTimeout(() => router.push("/inbox"), 1800);
+        if (redirectTimerRef.current !== null) {
+          window.clearTimeout(redirectTimerRef.current);
+        }
+        redirectTimerRef.current = window.setTimeout(() => {
+          router.push(`/inbox?section=escrow&orderId=${data.orderId}`);
+        }, 3000);
       } else {
         setPurchaseError(data.error || "Failed to initiate escrow trade.");
       }
@@ -245,20 +267,54 @@ export default function SocialMediaPage() {
     }
   };
 
+  const transitionOverlay = redirectingToEscrow ? (
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md animate-in fade-in duration-200"
+    >
+      <div className="w-full max-w-sm rounded-3xl border border-amber-400/30 bg-[#0d131f] p-7 text-center shadow-2xl shadow-black/90 space-y-4">
+        <div className="relative mx-auto grid size-16 place-items-center">
+          <div className="absolute inset-0 rounded-full bg-amber-400/20 blur-xl animate-pulse" />
+          <div className="relative grid size-16 place-items-center rounded-full border border-amber-400/40 bg-[#131b2b]">
+            <Loader2 size={30} className="animate-spin text-amber-400" />
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-0.5 text-[11px] font-bold text-emerald-300">
+            <ShieldCheck size={12} />
+            <span>Escrow Trade #{redirectingToEscrow.orderId} Created</span>
+          </div>
+          <h2 className="text-base font-extrabold text-white">
+            Opening Escrow Orders...
+          </h2>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            Preparing your protected trade chat for{" "}
+            <span className="font-semibold text-amber-300">{redirectingToEscrow.channelName}</span>.
+          </p>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   // If a channel is selected for details, render the full dedicated Detail Page design
   if (selectedChannel) {
     return (
-      <ChannelDetailPage
-        channel={selectedChannel}
-        onBack={handleBackFromDetails}
-        onBuy={handleBuy}
-        isBuying={buyingChannelId === selectedChannel.id}
-      />
+      <>
+        {transitionOverlay}
+        <ChannelDetailPage
+          channel={selectedChannel}
+          onBack={handleBackFromDetails}
+          onBuy={handleBuy}
+          isBuying={buyingChannelId === selectedChannel.id}
+        />
+      </>
     );
   }
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-16">
+      {transitionOverlay}
       {/* Success Toast */}
       {purchaseSuccess && (
         <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-2xl border border-teal-500/40 bg-[#0e1722] p-4 text-sm text-teal-300 shadow-2xl shadow-black/80 animate-in fade-in slide-in-from-bottom-3">

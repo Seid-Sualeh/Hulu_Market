@@ -145,6 +145,7 @@ export default function InboxPage() {
   const [confirmingCompletion, setConfirmingCompletion] = useState(false);
   const orderMessagesContainerRef = useRef<HTMLDivElement>(null);
   const lastOrderMsgIdRef = useRef<number>(0);
+  const handledQueryOrderIdRef = useRef<number | null>(null);
 
   // Voice recording
   const [isRecording, setIsRecording] = useState(false);
@@ -170,6 +171,8 @@ export default function InboxPage() {
   const [downloadingFileId, setDownloadingFileId] = useState<number | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [showReceiptConfirm, setShowReceiptConfirm] = useState(false);
+  const [confirmModalRole, setConfirmModalRole] = useState<"buyer" | "seller" | null>(null);
+  const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Feature 10: Admin chat closure state
   const [closingChat, setClosingChat] = useState(false);
@@ -225,13 +228,35 @@ export default function InboxPage() {
           cancelled: Number(counts?.cancelled) || 0,
         });
 
-        // Check if specific order is requested via URL query e.g. /inbox?orderId=123
+        // Check if specific section or order is requested via URL query e.g. /inbox?section=escrow&orderId=123
         if (typeof window !== "undefined") {
           const urlParams = new URLSearchParams(window.location.search);
+          const sectionParam = urlParams.get("section");
           const targetOrderId = parseInt(urlParams.get("orderId") || "", 10);
-          if (!isNaN(targetOrderId) && targetOrderId > 0) {
+
+          if (
+            sectionParam === "escrow" ||
+            sectionParam === "disputes" ||
+            sectionParam === "notifications" ||
+            sectionParam === "messages"
+          ) {
+            setInboxSection(sectionParam);
+          } else if (!isNaN(targetOrderId) && targetOrderId > 0) {
+            setInboxSection("escrow");
+          }
+
+          if (!isNaN(targetOrderId) && targetOrderId > 0 && handledQueryOrderIdRef.current !== targetOrderId) {
             const targetOrder = mapped.find((o) => o.id === targetOrderId);
             if (targetOrder) {
+              handledQueryOrderIdRef.current = targetOrderId;
+              setInboxSection("escrow");
+              setActiveTab(
+                targetOrder.status === "cancelled"
+                  ? "cancelled"
+                  : targetOrder.status === "success" || targetOrder.isClosed
+                  ? "success"
+                  : "processing"
+              );
               openOrderChat(targetOrder);
               return;
             }
@@ -416,6 +441,7 @@ export default function InboxPage() {
     setDeliveryPanelOpen(false);
     setDownloadError(null);
     setShowReceiptConfirm(false);
+    setConfirmModalRole(null);
     setShowAdminCloseConfirm(false);
     setOrderDispute(null);
     setShowDisputeModal(false);
@@ -505,7 +531,11 @@ export default function InboxPage() {
       const data = await res.json();
       if (data.success && data.createdMessage) {
         lastOrderMsgIdRef.current = Number(data.createdMessage.id) || lastOrderMsgIdRef.current;
-        setOrderMessages((prev) => [...prev, data.createdMessage]);
+        setOrderMessages((prev) =>
+          prev.some((m) => Number(m.id) === Number(data.createdMessage.id))
+            ? prev
+            : [...prev, data.createdMessage]
+        );
         window.dispatchEvent(new Event("hulu_inbox_updated"));
       }
     } catch {
@@ -567,60 +597,73 @@ export default function InboxPage() {
     if (imageInputRef.current) imageInputRef.current.value = "";
   };
 
-  // Buyer confirms ownership receipt
-  const handleBuyerConfirm = async () => {
-    if (!selectedOrder || !user?.id) return;
-    // Digital product orders: show modal instead of browser confirm
-    if (selectedOrder.listingType === "ebooks-digital") {
-      setShowReceiptConfirm(true);
-      return;
-    }
-    if (!confirm("Are you sure you have successfully received the channel ownership and want to confirm completion?")) return;
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(null), 5000);
+    return () => clearTimeout(timer);
+  }, [feedback]);
+
+  const executeEscrowConfirmation = async (role: "buyer" | "seller") => {
+    if (!selectedOrder || !user?.id || confirmingCompletion) return;
     setConfirmingCompletion(true);
     try {
       const res = await fetchBackend(`escrow/orders/${selectedOrder.id}/confirm`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role: "buyer", userId: user.id }),
+        body: JSON.stringify({ role, userId: user.id }),
       });
       const data = await res.json();
       if (data.success) {
-        // Reload messages and order list
-        await openOrderChat({ ...selectedOrder, buyerConfirmed: true });
+        setConfirmModalRole(null);
+        setShowReceiptConfirm(false);
+        await openOrderChat({
+          ...selectedOrder,
+          ...(role === "buyer" ? { buyerConfirmed: true } : { sellerConfirmed: true }),
+        });
         await loadOrders();
+        setFeedback({
+          type: "success",
+          text: data.bothConfirmed
+            ? "Both parties have confirmed! An admin can now finalize and release funds."
+            : role === "buyer"
+            ? "Completion confirmed! Waiting for seller confirmation."
+            : selectedOrder.listingType === "ebooks-digital"
+            ? "Delivery confirmed! Waiting for buyer confirmation."
+            : "Transfer confirmed! Waiting for buyer confirmation.",
+        });
       } else {
-        alert(data.error || "Failed to confirm.");
+        setConfirmModalRole(null);
+        setShowReceiptConfirm(false);
+        setFeedback({
+          type: "error",
+          text: data.error || "Failed to record confirmation.",
+        });
       }
     } catch {
-      alert("Network error. Please try again.");
+      setConfirmModalRole(null);
+      setShowReceiptConfirm(false);
+      setFeedback({
+        type: "error",
+        text: "Network error while confirming. Please try again.",
+      });
     } finally {
       setConfirmingCompletion(false);
     }
   };
 
+  // Buyer confirms ownership receipt (opens modal, never auto-submits)
+  const handleBuyerConfirm = () => {
+    if (!selectedOrder || !user?.id || confirmingCompletion) return;
+    if (selectedOrder.listingType === "ebooks-digital") {
+      setShowReceiptConfirm(true);
+      return;
+    }
+    setConfirmModalRole("buyer");
+  };
+
   // Digital product receipt confirmation (from modal)
   const handleDigitalReceiptConfirm = async () => {
-    if (!selectedOrder || !user?.id) return;
-    setShowReceiptConfirm(false);
-    setConfirmingCompletion(true);
-    try {
-      const res = await fetchBackend(`escrow/orders/${selectedOrder.id}/confirm`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role: "buyer", userId: user.id }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        await openOrderChat({ ...selectedOrder, buyerConfirmed: true });
-        await loadOrders();
-      } else {
-        alert(data.error || "Failed to confirm receipt.");
-      }
-    } catch {
-      alert("Network error. Please try again.");
-    } finally {
-      setConfirmingCompletion(false);
-    }
+    await executeEscrowConfirmation("buyer");
   };
 
   // Feature 9: Download a delivered file
@@ -650,29 +693,10 @@ export default function InboxPage() {
     }
   };
 
-  // Seller confirms ownership transfer
-  const handleSellerConfirm = async () => {
-    if (!selectedOrder || !user?.id) return;
-    if (!confirm("Are you sure you have successfully completed the transfer of channel ownership to the buyer and want to confirm completion?")) return;
-    setConfirmingCompletion(true);
-    try {
-      const res = await fetchBackend(`escrow/orders/${selectedOrder.id}/confirm`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role: "seller", userId: user.id }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        await openOrderChat({ ...selectedOrder, sellerConfirmed: true });
-        await loadOrders();
-      } else {
-        alert(data.error || "Failed to confirm.");
-      }
-    } catch {
-      alert("Network error. Please try again.");
-    } finally {
-      setConfirmingCompletion(false);
-    }
+  // Seller confirms ownership transfer (opens modal, never auto-submits)
+  const handleSellerConfirm = () => {
+    if (!selectedOrder || !user?.id || confirmingCompletion) return;
+    setConfirmModalRole("seller");
   };
 
   // Feature 10: Admin closes the escrow chat after both confirmations
@@ -1982,8 +2006,9 @@ export default function InboxPage() {
             <div className="flex gap-3 pt-1">
               <button
                 type="button"
+                disabled={confirmingCompletion}
                 onClick={() => setShowReceiptConfirm(false)}
-                className="flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10 transition"
+                className="flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10 disabled:opacity-50 transition"
               >
                 Cancel — Not Yet
               </button>
@@ -1997,6 +2022,124 @@ export default function InboxPage() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ===== Buyer Mark as Complete & Seller Confirm Transfer Confirmation Modal ===== */}
+      {confirmModalRole && selectedOrder && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="escrow-confirm-modal-title"
+          className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/90 p-2 backdrop-blur-md sm:p-4"
+        >
+          <div
+            className={`my-auto max-h-[calc(100dvh-1rem)] w-full max-w-sm space-y-4 overflow-y-auto rounded-2xl border bg-[#0c1017] p-4 shadow-2xl shadow-black/80 sm:max-h-[calc(100dvh-2rem)] sm:p-6 ${
+              confirmModalRole === "buyer" ? "border-emerald-500/30" : "border-cyan-500/30"
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <div
+                className={`grid size-10 place-items-center rounded-xl border shrink-0 ${
+                  confirmModalRole === "buyer"
+                    ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
+                    : "bg-cyan-500/10 border-cyan-500/20 text-cyan-400"
+                }`}
+              >
+                <CheckCircle2 size={20} />
+              </div>
+              <div className="min-w-0">
+                <h3 id="escrow-confirm-modal-title" className="text-sm font-bold text-white">
+                  {confirmModalRole === "buyer"
+                    ? "Mark Trade as Complete"
+                    : selectedOrder.listingType === "ebooks-digital"
+                    ? "Confirm Digital Delivery"
+                    : "Confirm Ownership Transfer"}
+                </h3>
+                <p className="truncate text-[11px] text-slate-400">
+                  Trade #{selectedOrder.id} — {selectedOrder.channelName}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-3 py-2.5 text-[11px] text-amber-200/80 leading-relaxed space-y-1.5">
+              <p className="font-bold text-amber-300">Please review before confirming:</p>
+              {confirmModalRole === "buyer" ? (
+                <p>
+                  Confirm completion only after you have received full channel ownership and verified all credentials. Once both buyer and seller confirm, an administrator can finalize the trade and release{" "}
+                  <strong className="text-white">{selectedOrder.price}</strong> to the seller.
+                </p>
+              ) : selectedOrder.listingType === "ebooks-digital" ? (
+                <p>
+                  Confirm delivery only after you have uploaded and delivered all digital product files to the buyer. Once both parties confirm, an administrator will finalize the trade and release{" "}
+                  <strong className="text-white">{selectedOrder.price}</strong> to your wallet.
+                </p>
+              ) : (
+                <p>
+                  Confirm transfer only after you have handed over channel ownership and credentials to the buyer. Once both parties confirm, an administrator will finalize the trade and release{" "}
+                  <strong className="text-white">{selectedOrder.price}</strong> to your wallet.
+                </p>
+              )}
+              <p className="font-semibold text-amber-300">This confirmation cannot be undone.</p>
+            </div>
+
+            <div className="flex gap-3 pt-1">
+              <button
+                type="button"
+                disabled={confirmingCompletion}
+                onClick={() => setConfirmModalRole(null)}
+                className="flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10 disabled:opacity-50 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={confirmingCompletion}
+                onClick={() => executeEscrowConfirmation(confirmModalRole)}
+                className={`flex-1 rounded-xl px-4 py-2 text-xs font-bold text-slate-950 active:scale-95 disabled:opacity-60 transition shadow-md ${
+                  confirmModalRole === "buyer"
+                    ? "bg-emerald-500 hover:bg-emerald-400 shadow-emerald-500/20"
+                    : "bg-cyan-400 hover:bg-cyan-300 shadow-cyan-500/20"
+                }`}
+              >
+                {confirmingCompletion
+                  ? "Confirming…"
+                  : confirmModalRole === "buyer"
+                  ? "Confirm Complete"
+                  : selectedOrder.listingType === "ebooks-digital"
+                  ? "Confirm Delivery"
+                  : "Confirm Transfer"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Toast Notification */}
+      {feedback && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-6 right-6 z-[80] flex max-w-sm items-center gap-3 rounded-2xl border p-4 text-xs font-semibold shadow-2xl backdrop-blur-md ${
+            feedback.type === "success"
+              ? "border-emerald-500/40 bg-emerald-950/90 text-emerald-300"
+              : "border-rose-500/40 bg-rose-950/90 text-rose-300"
+          }`}
+        >
+          {feedback.type === "success" ? (
+            <CheckCircle2 size={16} className="shrink-0 text-emerald-400" />
+          ) : (
+            <AlertCircle size={16} className="shrink-0 text-rose-400" />
+          )}
+          <span className="flex-1">{feedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            aria-label="Dismiss notification"
+            className="ml-1 shrink-0 hover:opacity-75"
+          >
+            <X size={14} />
+          </button>
         </div>
       )}
     </div>
