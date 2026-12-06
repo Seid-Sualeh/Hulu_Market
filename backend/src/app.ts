@@ -5,17 +5,17 @@ import fs from "fs";
 import jwt from "jsonwebtoken";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
-import { authRouter } from "./routes/auth.js";
-import { adminRouter } from "./routes/admin.js";
-import { transactionsRouter } from "./routes/transactions.js";
-import { channelsRouter } from "./routes/channels.js";
-import { digitalFilesRouter } from "./routes/digitalFiles.js";
-import { userRouter } from "./routes/user.js";
-import { escrowRouter } from "./routes/escrow.js";
-import { escrowDeliveriesRouter } from "./routes/escrowDeliveries.js";
-import { disputesRouter } from "./routes/disputes.js";
-import { supportRouter } from "./routes/support.js";
-import { uploadRouter } from "./routes/upload.js";
+import { authRouter } from "./modules/authentication/auth.routes.js";
+import { adminRouter } from "./modules/admin/admin.routes.js";
+import { transactionsRouter } from "./modules/wallet/transactions.routes.js";
+import { channelsRouter } from "./modules/social-media/channels.routes.js";
+import { digitalFilesRouter } from "./modules/digital-products/digitalFiles.routes.js";
+import { userRouter } from "./modules/users/user.routes.js";
+import { escrowRouter } from "./modules/escrow/escrow.routes.js";
+import { escrowDeliveriesRouter } from "./modules/escrow/escrowDeliveries.routes.js";
+import { disputesRouter } from "./modules/disputes/disputes.routes.js";
+import { supportRouter } from "./modules/support/support.routes.js";
+import { uploadRouter } from "./shared/upload/upload.routes.js";
 import { getJwtSecret } from "./middleware/auth.js";
 
 export function createApp(frontendOrigin?: string) {

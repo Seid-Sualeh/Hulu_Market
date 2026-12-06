@@ -18,7 +18,7 @@ import {
 } from "./navigation";
 import { useAuth } from "@/lib/auth";
 import { fetchBackend, resolveImageUrl } from "@/lib/api";
-import PwaInstallButton from "../pwa/PwaInstallButton";
+import PwaInstallButton from "@/features/pwa/PwaInstallButton";
 
 function isCurrentPath(pathname: string, href: string) {
   return href === "/"

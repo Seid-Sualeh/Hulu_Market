@@ -20,12 +20,12 @@ import {
   List,
 } from "lucide-react";
 import { fetchBackend } from "@/lib/api";
-import DigitalProductCard from "@/components/digital-products/DigitalProductCard";
+import DigitalProductCard from "@/features/digital-products/DigitalProductCard";
 import type {
   DigitalProductItem,
   DigitalSortOption,
   DigitalPagination,
-} from "@/components/digital-products/types";
+} from "@/features/digital-products/types";
 
 const SUBCATEGORIES: { id: string; label: string }[] = [
   { id: "all", label: "All Categories" },

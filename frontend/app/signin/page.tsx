@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, Compass, Eye, EyeOff, Lock, Mail, Sparkles, X } from "lucide-react";
 import { signInUser } from "@/lib/auth";
 import { fetchBackend } from "@/lib/api";
-import AuthBackground from "@/components/auth/AuthBackground";
+import AuthBackground from "@/features/auth/AuthBackground";
 
 function SignInContent() {
   const router = useRouter();

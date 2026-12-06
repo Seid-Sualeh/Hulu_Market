@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Compass, ShoppingBag, Sparkles } from "lucide-react";
 import { Suspense } from "react";
-import PwaInstallButton from "@/components/pwa/PwaInstallButton";
-import AuthBackground from "@/components/auth/AuthBackground";
+import PwaInstallButton from "@/features/pwa/PwaInstallButton";
+import AuthBackground from "@/features/auth/AuthBackground";
 
 function AuthLanding() {
   const router = useRouter();

@@ -31,8 +31,8 @@ import {
 } from "lucide-react";
 import { fetchBackend, resolveImageUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import DigitalProductCard from "@/components/digital-products/DigitalProductCard";
-import type { DigitalProductItem } from "@/components/digital-products/types";
+import DigitalProductCard from "@/features/digital-products/DigitalProductCard";
+import type { DigitalProductItem } from "@/features/digital-products/types";
 
 interface PageProps {
   params: Promise<{ id: string }>;

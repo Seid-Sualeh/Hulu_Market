@@ -3,10 +3,10 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDownAZ, ArrowUpDown, Coins, Filter, Loader2, Search, ShieldCheck, SlidersHorizontal, Users, X, Zap } from "lucide-react";
-import PlatformFilter from "@/components/social-media/PlatformFilter";
-import ChannelCard from "@/components/social-media/ChannelCard";
-import ChannelDetailPage from "@/components/social-media/ChannelDetailPage";
-import { ChannelItem, PlatformType } from "@/components/social-media/types";
+import PlatformFilter from "@/features/social-media/PlatformFilter";
+import ChannelCard from "@/features/social-media/ChannelCard";
+import ChannelDetailPage from "@/features/social-media/ChannelDetailPage";
+import { ChannelItem, PlatformType } from "@/features/social-media/types";
 import { isUserSignedIn, useAuth } from "@/lib/auth";
 import { fetchBackend, resolveImageUrl } from "@/lib/api";
 

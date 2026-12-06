@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import AppLayout from "../components/layout/AppLayout";
 import PwaRegister from "../components/PwaRegister";
-import PwaInstallBanner from "../components/pwa/PwaInstallBanner";
+import PwaInstallBanner from "@/features/pwa/PwaInstallBanner";
 import "./globals.css";
 
 export const metadata: Metadata = {

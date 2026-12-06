@@ -1,4 +1,4 @@
-import CategoryView from "@/components/category/CategoryView";
+import CategoryView from "@/features/category/CategoryView";
 
 export default function VehiclesPage() {
   return (

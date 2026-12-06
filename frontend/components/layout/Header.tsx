@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Bell, ChevronDown, Coins, PhoneCall, Send, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { fetchBackend, resolveImageUrl } from "@/lib/api";
-import PwaInstallButton from "../pwa/PwaInstallButton";
+import PwaInstallButton from "@/features/pwa/PwaInstallButton";
 
 export default function Header() {
   const { signedIn, user, mounted } = useAuth();

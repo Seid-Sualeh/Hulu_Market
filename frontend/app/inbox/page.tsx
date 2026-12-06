@@ -35,7 +35,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { fetchBackend, resolveImageUrl } from "@/lib/api";
-import SupportChatPanel from "@/components/inbox/SupportChatPanel";
+import SupportChatPanel from "@/features/inbox/SupportChatPanel";
 
 type OrderTab = "processing" | "success" | "cancelled";
 type InboxSection = "messages" | "escrow" | "disputes" | "notifications";
