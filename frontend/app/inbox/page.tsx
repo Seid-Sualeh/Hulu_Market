@@ -539,7 +539,7 @@ export default function InboxPage() {
         window.dispatchEvent(new Event("hulu_inbox_updated"));
       }
     } catch {
-      alert("Failed to send message.");
+      setFeedback({ type: "error", text: "Failed to send message." });
     } finally {
       setSendingMessage(false);
     }
@@ -567,14 +567,14 @@ export default function InboxPage() {
         if (url) {
           await sendEscrowMessage("[Voice message]", "voice", url);
         } else {
-          alert("Failed to upload voice recording. Please try again.");
+          setFeedback({ type: "error", text: "Failed to upload voice recording. Please try again." });
         }
       };
       recorder.start();
       setMediaRecorder(recorder);
       setIsRecording(true);
     } catch {
-      alert("Microphone access denied or not available.");
+      setFeedback({ type: "error", text: "Microphone access denied or not available." });
     }
   };
 
@@ -592,7 +592,7 @@ export default function InboxPage() {
     if (url) {
       await sendEscrowMessage("[Image]", "image", url);
     } else {
-      alert("Failed to upload image. Please try again.");
+      setFeedback({ type: "error", text: "Failed to upload image. Please try again." });
     }
     if (imageInputRef.current) imageInputRef.current.value = "";
   };
@@ -718,11 +718,12 @@ export default function InboxPage() {
           setOrderMessages(msgData.messages);
         }
         setSelectedOrder((prev) => prev ? { ...prev, isClosed: true, status: "success" } : null);
+        setFeedback({ type: "success", text: "Trade closed and finalized successfully." });
       } else {
-        alert(data.error || "Failed to close trade.");
+        setFeedback({ type: "error", text: data.error || "Failed to close trade." });
       }
     } catch {
-      alert("Network error while closing trade. Please try again.");
+      setFeedback({ type: "error", text: "Network error while closing trade. Please try again." });
     } finally {
       setClosingChat(false);
     }
@@ -781,12 +782,12 @@ export default function InboxPage() {
       const data = await res.json();
       if (data.success) {
         setDisputeInfoNote("");
-        alert("Additional information submitted to admin.");
+        setFeedback({ type: "success", text: "Additional information submitted to admin." });
       } else {
-        alert(data.error || "Failed to submit info.");
+        setFeedback({ type: "error", text: data.error || "Failed to submit info." });
       }
     } catch {
-      alert("Network error.");
+      setFeedback({ type: "error", text: "Network error while submitting additional information." });
     }
   };
 

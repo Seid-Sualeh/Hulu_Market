@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth";
 import { fetchBackend, resolveImageUrl } from "@/lib/api";
+import ConfirmModal from "@/components/ui/ConfirmModal";
+import ToastBanner, { useToast } from "@/components/ui/ToastBanner";
 import {
   ExternalLink,
   Eye,
@@ -33,6 +35,9 @@ interface FavoriteItem {
 export default function FavoritesPage() {
   const { user, mounted } = useAuth();
   const [favorites, setFavorites] = useState<FavoriteItem[]>([]);
+  const [clearModalOpen, setClearModalOpen] = useState(false);
+  const [clearingFavorites, setClearingFavorites] = useState(false);
+  const { toast, showToast, clearToast } = useToast();
   const [selectedPlatform, setSelectedPlatform] = useState<string>("All");
   const [loading, setLoading] = useState(true);
 
@@ -160,20 +165,33 @@ export default function FavoritesPage() {
     }
   };
 
-  const clearAllFavorites = async () => {
-    if (!confirm("Are you sure you want to remove all saved favorites?")) return;
-    setFavorites([]);
-    localStorage.setItem("hulu_favorites", JSON.stringify([]));
-    window.dispatchEvent(new Event("hulu_favorites_updated"));
+  const clearAllFavorites = () => {
+    setClearModalOpen(true);
+  };
 
-    if (user?.id) {
-      for (const fav of favorites) {
-        try {
-          await fetchBackend(`user/favorites/${fav.id}?userId=${user.id}`, {
-            method: "DELETE",
-          });
-        } catch {}
+  const confirmClearAllFavorites = async () => {
+    if (clearingFavorites) return;
+    setClearingFavorites(true);
+    try {
+      const currentFavorites = [...favorites];
+      if (user?.id) {
+        for (const fav of currentFavorites) {
+          try {
+            await fetchBackend(`user/favorites/${fav.id}?userId=${user.id}`, {
+              method: "DELETE",
+            });
+          } catch {}
+        }
       }
+      setFavorites([]);
+      localStorage.setItem("hulu_favorites", JSON.stringify([]));
+      window.dispatchEvent(new Event("hulu_favorites_updated"));
+      setClearModalOpen(false);
+      showToast("success", "All saved favorites have been removed.");
+    } catch {
+      showToast("error", "Failed to clear saved favorites.");
+    } finally {
+      setClearingFavorites(false);
     }
   };
 
@@ -373,6 +391,18 @@ export default function FavoritesPage() {
           )}
         </div>
       </div>
+
+      <ConfirmModal
+        open={clearModalOpen}
+        title="Clear All Favorites?"
+        description="This will remove all saved channels and digital products from your favorites list. You can re-add items anytime from the marketplace."
+        confirmLabel="Remove All"
+        variant="danger"
+        loading={clearingFavorites}
+        onConfirm={confirmClearAllFavorites}
+        onCancel={() => setClearModalOpen(false)}
+      />
+      <ToastBanner toast={toast} onClose={clearToast} />
     </div>
   );
 }

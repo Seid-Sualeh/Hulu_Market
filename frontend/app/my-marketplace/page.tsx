@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
 import { fetchBackend, resolveImageUrl } from "@/lib/api";
+import ConfirmModal from "@/components/ui/ConfirmModal";
+import ToastBanner, { useToast } from "@/components/ui/ToastBanner";
 import {
   AlertCircle,
   Archive,
@@ -168,25 +170,37 @@ export default function MyMarketPlacePage() {
     }
   };
 
-  const handleDeleteDigitalFile = async (listingId: number) => {
-    if (!confirm("Are you sure you want to delete this attached file?")) return;
+  const [deleteFileListingId, setDeleteFileListingId] = useState<number | null>(null);
+  const { toast, showToast, clearToast } = useToast();
+
+  const handleDeleteDigitalFile = (listingId: number) => {
+    setDeleteFileListingId(listingId);
+  };
+
+  const confirmDeleteDigitalFile = async () => {
+    if (!deleteFileListingId || isUploadingFile) return;
     setIsUploadingFile(true);
     setFileUploadError(null);
     setFileUploadSuccess(null);
     try {
-      const res = await fetchBackend(`channels/${listingId}/file`, {
+      const res = await fetchBackend(`channels/${deleteFileListingId}/file`, {
         method: "DELETE",
       });
       const data = await res.json();
       if (data.success) {
         setActiveFileMeta(null);
         setFileUploadSuccess("File removed from listing.");
+        showToast("success", "Attached digital file deleted successfully.");
+        setDeleteFileListingId(null);
         loadMyChannels();
       } else {
-        setFileUploadError(data.error || "Failed to delete file.");
+        const msg = data.error || "Failed to delete file.";
+        setFileUploadError(msg);
+        showToast("error", msg);
       }
     } catch {
       setFileUploadError("Network error deleting file.");
+      showToast("error", "Network error deleting file.");
     } finally {
       setIsUploadingFile(false);
     }
@@ -779,6 +793,18 @@ export default function MyMarketPlacePage() {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={deleteFileListingId !== null}
+        title="Delete Attached Digital File?"
+        description="This will permanently remove the attached digital product file from private storage. Buyers will not be able to receive this file unless you upload a new one."
+        confirmLabel="Delete File"
+        variant="danger"
+        loading={isUploadingFile}
+        onConfirm={confirmDeleteDigitalFile}
+        onCancel={() => setDeleteFileListingId(null)}
+      />
+      <ToastBanner toast={toast} onClose={clearToast} />
     </div>
   );
 }

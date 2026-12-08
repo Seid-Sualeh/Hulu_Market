@@ -7,6 +7,7 @@ import { AlertCircle, Compass, Eye, EyeOff, Lock, Mail, Sparkles, X } from "luci
 import { signInUser } from "@/lib/auth";
 import { fetchBackend } from "@/lib/api";
 import AuthBackground from "@/features/auth/AuthBackground";
+import ToastBanner, { useToast } from "@/components/ui/ToastBanner";
 
 function SignInContent() {
   const router = useRouter();
@@ -21,6 +22,7 @@ function SignInContent() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { toast, showToast, clearToast } = useToast();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -153,7 +155,7 @@ function SignInContent() {
               href="#"
               onClick={(e) => {
                 e.preventDefault();
-                alert("Password reset instructions sent to your email.");
+                showToast("info", "Password reset instructions sent to your email.");
               }}
               className="text-xs font-medium text-teal-400 hover:text-teal-300 transition-colors"
             >
@@ -198,6 +200,7 @@ function SignInContent() {
           </Link>
         </p>
       </div>
+      <ToastBanner toast={toast} onClose={clearToast} />
     </AuthBackground>
   );
 }
