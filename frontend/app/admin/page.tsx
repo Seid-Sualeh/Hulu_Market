@@ -44,6 +44,8 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { fetchBackend, resolveImageUrl } from "@/lib/api";
+import ConfirmModal, { type ConfirmModalVariant } from "@/components/ui/ConfirmModal";
+import ToastBanner, { useToast } from "@/components/ui/ToastBanner";
 
 function formatUploadUrl(url?: string | null): string {
   return resolveImageUrl(url);
@@ -280,6 +282,21 @@ export default function AdminDashboardPage() {
   const [rejectionReasonInput, setRejectionReasonInput] = useState("");
   const [isRejecting, setIsRejecting] = useState(false);
 
+  // Shared confirmation modal, balance adjustment modal, and toast state
+  const { toast, showToast, clearToast } = useToast();
+  const [confirmModal, setConfirmModal] = useState<{
+    open: boolean;
+    title: string;
+    description: string;
+    confirmLabel: string;
+    variant: ConfirmModalVariant;
+    action: () => Promise<void>;
+  } | null>(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
+  const [adjustBalanceTarget, setAdjustBalanceTarget] = useState<UserRecord | null>(null);
+  const [adjustBalanceInput, setAdjustBalanceInput] = useState("");
+  const [adjustBalanceLoading, setAdjustBalanceLoading] = useState(false);
+
   const [newChannelModal, setNewChannelModal] = useState(false);
   const [newChannelForm, setNewChannelForm] = useState({
     name: "",
@@ -455,7 +472,7 @@ export default function AdminDashboardPage() {
     try {
       const res = await fetchBackend(`disputes/${disputeId}/evidence/${evidenceId}/download`);
       if (!res.ok) {
-        alert("Failed to download evidence.");
+        showToast("error", "Failed to download evidence.");
         return;
       }
       const blob = await res.blob();
@@ -468,7 +485,7 @@ export default function AdminDashboardPage() {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch {
-      alert("Network error downloading evidence.");
+      showToast("error", "Network error downloading evidence.");
     }
   };
 
@@ -520,7 +537,7 @@ export default function AdminDashboardPage() {
         setEscrowChatMessages((prev) => [...prev, data.createdMessage]);
       }
     } catch {
-      alert("Failed to send administrative message.");
+      showToast("error", "Failed to send administrative message.");
     }
   };
 
@@ -550,55 +567,74 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handleCloseTrade = async (orderId: number) => {
-    if (!confirm(`Finalize and close Trade #${orderId}? This will lock the conversation and release funds to the seller.`)) return;
-    try {
-      const res = await fetchBackend(`escrow/orders/${orderId}/close`, { method: "PATCH" });
-      const data = await res.json();
-      if (data.success) {
-        setFeedback({ type: "success", text: `Trade #${orderId} finalized and closed successfully!` });
-        if (activeEscrowTrade?.id === orderId) {
-          setActiveEscrowTrade((prev) => prev ? { ...prev, is_closed: true, status: "success" } : null);
+  const handleCloseTrade = (orderId: number) => {
+    setConfirmModal({
+      open: true,
+      title: `Finalize & Close Trade #${orderId}?`,
+      description: `This will permanently lock the escrow conversation for Trade #${orderId} and release the escrowed funds to the seller.`,
+      confirmLabel: "Finalize & Close Trade",
+      variant: "primary",
+      action: async () => {
+        try {
+          const res = await fetchBackend(`escrow/orders/${orderId}/close`, { method: "PATCH" });
+          const data = await res.json();
+          if (data.success) {
+            setFeedback({ type: "success", text: `Trade #${orderId} finalized and closed successfully!` });
+            showToast("success", `Trade #${orderId} finalized and closed successfully!`);
+            if (activeEscrowTrade?.id === orderId) {
+              setActiveEscrowTrade((prev) => prev ? { ...prev, is_closed: true, status: "success" } : null);
+            }
+            loadAdminData(chartTimeframe);
+          } else {
+            const msg = data.error || "Failed to close trade.";
+            setFeedback({ type: "error", text: msg });
+            showToast("error", msg);
+          }
+        } catch {
+          setFeedback({ type: "error", text: "Network error closing trade." });
+          showToast("error", "Network error closing trade.");
         }
-        loadAdminData(chartTimeframe);
-      } else {
-        setFeedback({ type: "error", text: data.error || "Failed to close trade." });
-      }
-    } catch {
-      setFeedback({ type: "error", text: "Network error closing trade." });
-    }
+      },
+    });
   };
 
-  const handleEscrowAction = async (orderId: number, action: "approve" | "cancel") => {
-    const confirmPrompt =
-      action === "approve"
-        ? `Approve Trade #${orderId} and RELEASE payment to the seller?`
-        : `CANCEL Trade #${orderId} and REFUND payment back to the buyer?`;
-
-    if (!confirm(confirmPrompt)) return;
-
-    try {
-      const res = await fetchBackend(`escrow/orders/${orderId}/action`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setFeedback({
-          type: "success",
-          text: action === "approve" ? `Trade #${orderId} released to seller!` : `Trade #${orderId} refunded to buyer.`,
-        });
-        if (activeEscrowTrade?.id === orderId) {
-          setActiveEscrowTrade((prev) => (prev ? { ...prev, status: action === "approve" ? "success" : "cancelled" } : null));
+  const handleEscrowAction = (orderId: number, action: "approve" | "cancel") => {
+    setConfirmModal({
+      open: true,
+      title: action === "approve" ? `Release Payment for Trade #${orderId}?` : `Cancel & Refund Trade #${orderId}?`,
+      description:
+        action === "approve"
+          ? `Approve Trade #${orderId} and release the escrowed payment to the seller?`
+          : `Cancel Trade #${orderId} and refund the escrowed payment back to the buyer?`,
+      confirmLabel: action === "approve" ? "Release Payment" : "Cancel & Refund",
+      variant: action === "approve" ? "primary" : "danger",
+      action: async () => {
+        try {
+          const res = await fetchBackend(`escrow/orders/${orderId}/action`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action }),
+          });
+          const data = await res.json();
+          if (data.success) {
+            const msg =
+              action === "approve" ? `Trade #${orderId} released to seller!` : `Trade #${orderId} refunded to buyer.`;
+            setFeedback({ type: "success", text: msg });
+            showToast("success", msg);
+            if (activeEscrowTrade?.id === orderId) {
+              setActiveEscrowTrade((prev) => (prev ? { ...prev, status: action === "approve" ? "success" : "cancelled" } : null));
+            }
+            loadAdminData(chartTimeframe);
+          } else {
+            const msg = data.error || "Failed to resolve trade.";
+            setFeedback({ type: "error", text: msg });
+            showToast("error", msg);
+          }
+        } catch {
+          showToast("error", "Network error resolving trade.");
         }
-        loadAdminData(chartTimeframe);
-      } else {
-        alert(data.error || "Failed to resolve trade.");
-      }
-    } catch {
-      alert("Network error.");
-    }
+      },
+    });
   };
 
   const handleToggleUserRole = async (targetUser: UserRecord) => {
@@ -623,17 +659,54 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handleAdjustBalance = async (targetUser: UserRecord) => {
-    const input = prompt(`Enter new balance for ${targetUser.first_name} (ETB):`, String(targetUser.balance));
-    if (input === null) return;
-    const newBalance = parseFloat(input);
-    if (isNaN(newBalance) || newBalance < 0) {
-      alert("Invalid balance entered.");
+  const handleDeleteUser = (targetUser: UserRecord) => {
+    setConfirmModal({
+      open: true,
+      title: `Delete User ${targetUser.first_name} ${targetUser.last_name}?`,
+      description: `This will permanently delete ${targetUser.email} along with their saved favorites, notifications, and pending/rejected listings. Users with active escrow orders or locked funds cannot be deleted.`,
+      confirmLabel: "Delete User",
+      variant: "danger",
+      action: async () => {
+        try {
+          const res = await fetchBackend(`admin/users/${targetUser.id}`, {
+            method: "DELETE",
+          });
+          const data = await res.json();
+          if (data.success) {
+            setFeedback({ type: "success", text: `User ${targetUser.email} deleted.` });
+            showToast("success", `User ${targetUser.email} deleted.`);
+            setUsersList((prev) => prev.filter((u) => u.id !== targetUser.id));
+            loadAdminData(chartTimeframe);
+          } else {
+            const msg = data.error || "Failed to delete user.";
+            setFeedback({ type: "error", text: msg });
+            showToast("error", msg);
+          }
+        } catch {
+          setFeedback({ type: "error", text: "Network error deleting user." });
+          showToast("error", "Network error deleting user.");
+        }
+      },
+    });
+  };
+
+  const handleAdjustBalance = (targetUser: UserRecord) => {
+    setAdjustBalanceTarget(targetUser);
+    setAdjustBalanceInput(String(targetUser.balance));
+  };
+
+  const submitAdjustBalance = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adjustBalanceTarget || adjustBalanceLoading) return;
+    const newBalance = parseFloat(adjustBalanceInput);
+    if (!Number.isFinite(newBalance) || newBalance < 0) {
+      showToast("error", "Please enter a valid non-negative balance.");
       return;
     }
 
+    setAdjustBalanceLoading(true);
     try {
-      const res = await fetchBackend(`admin/users/${targetUser.id}`, {
+      const res = await fetchBackend(`admin/users/${adjustBalanceTarget.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ balance: newBalance }),
@@ -641,12 +714,19 @@ export default function AdminDashboardPage() {
       const data = await res.json();
       if (data.success) {
         setFeedback({ type: "success", text: `Balance set to ${newBalance} ETB` });
+        showToast("success", `Updated ${adjustBalanceTarget.first_name}'s balance to ${newBalance} ETB`);
         setUsersList((prev) =>
-          prev.map((u) => (u.id === targetUser.id ? { ...u, balance: newBalance } : u))
+          prev.map((u) => (u.id === adjustBalanceTarget.id ? { ...u, balance: newBalance } : u))
         );
+        setAdjustBalanceTarget(null);
+      } else {
+        showToast("error", data.error || "Failed to adjust balance.");
       }
     } catch {
       setFeedback({ type: "error", text: "Failed to adjust balance" });
+      showToast("error", "Failed to adjust balance.");
+    } finally {
+      setAdjustBalanceLoading(false);
     }
   };
 
@@ -678,7 +758,7 @@ export default function AdminDashboardPage() {
     if (!rejectingListing) return;
     const trimmed = rejectionReasonInput.trim();
     if (!trimmed || trimmed.length < 3) {
-      alert("A valid rejection reason (minimum 3 characters) is required.");
+      showToast("error", "A valid rejection reason (minimum 3 characters) is required.");
       return;
     }
 
@@ -692,20 +772,19 @@ export default function AdminDashboardPage() {
       const data = await res.json();
       if (data.success) {
         const isDigital = rejectingListing.listing_type === "ebooks-digital";
-        setFeedback({
-          type: "success",
-          text: isDigital
-            ? `Digital Product #${rejectingListing.id} marked as rejected.`
-            : `Channel #${rejectingListing.id} marked as rejected.`,
-        });
+        const msg = isDigital
+          ? `Digital Product #${rejectingListing.id} marked as rejected.`
+          : `Channel #${rejectingListing.id} marked as rejected.`;
+        setFeedback({ type: "success", text: msg });
+        showToast("success", msg);
         setRejectingListing(null);
         setRejectionReasonInput("");
         loadAdminData(chartTimeframe);
       } else {
-        alert(data.error || "Failed to reject listing.");
+        showToast("error", data.error || "Failed to reject listing.");
       }
     } catch {
-      alert("Network error rejecting listing.");
+      showToast("error", "Network error rejecting listing.");
     } finally {
       setIsRejecting(false);
     }
@@ -738,18 +817,30 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handleDeleteChannel = async (channelId: number) => {
-    if (!confirm("Are you sure you want to delete this channel listing?")) return;
-    try {
-      const res = await fetchBackend(`admin/channels/${channelId}`, { method: "DELETE" });
-      const data = await res.json();
-      if (data.success) {
-        setFeedback({ type: "success", text: "Channel deleted" });
-        setChannelsList((prev) => prev.filter((c) => c.id !== channelId));
-      }
-    } catch {
-      setFeedback({ type: "error", text: "Failed to delete channel" });
-    }
+  const handleDeleteChannel = (channelId: number) => {
+    setConfirmModal({
+      open: true,
+      title: `Delete Listing #${channelId}?`,
+      description: "This will permanently remove this channel listing from the marketplace. This action cannot be undone.",
+      confirmLabel: "Delete Listing",
+      variant: "danger",
+      action: async () => {
+        try {
+          const res = await fetchBackend(`admin/channels/${channelId}`, { method: "DELETE" });
+          const data = await res.json();
+          if (data.success) {
+            setFeedback({ type: "success", text: "Channel deleted" });
+            showToast("success", `Channel #${channelId} deleted.`);
+            setChannelsList((prev) => prev.filter((c) => c.id !== channelId));
+          } else {
+            showToast("error", data.error || "Failed to delete channel.");
+          }
+        } catch {
+          setFeedback({ type: "error", text: "Failed to delete channel" });
+          showToast("error", "Failed to delete channel.");
+        }
+      },
+    });
   };
 
   const handleTransactionAction = async (txId: number, status: "approved" | "rejected") => {
@@ -2310,6 +2401,21 @@ export default function AdminDashboardPage() {
                         >
                           {u.role === "admin" ? "Demote to User" : "Make Admin"}
                         </button>
+                        <button
+                          onClick={() => handleDeleteUser(u)}
+                          disabled={u.id === user?.id || u.role === "admin"}
+                          title={
+                            u.id === user?.id
+                              ? "Cannot delete your own account"
+                              : u.role === "admin"
+                              ? "Demote admin role before deleting"
+                              : "Delete user"
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg bg-rose-500/15 border border-rose-500/30 px-2.5 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/25 transition disabled:opacity-35 disabled:cursor-not-allowed"
+                        >
+                          <Trash2 size={12} />
+                          <span>Delete</span>
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -2610,13 +2716,14 @@ export default function AdminDashboardPage() {
                   const data = await res.json();
                   if (data.success) {
                     setFeedback({ type: "success", text: "Channel listing published!" });
+                    showToast("success", "Channel listing published!");
                     setNewChannelModal(false);
                     loadAdminData(chartTimeframe);
                   } else {
-                    alert(data.error || "Failed to create channel");
+                    showToast("error", data.error || "Failed to create channel");
                   }
                 } catch {
-                  alert("Error creating channel");
+                  showToast("error", "Error creating channel");
                 }
               }}
               className="space-y-3 text-xs"
@@ -2772,6 +2879,70 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       )}
+
+      {adjustBalanceTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#111722] p-6 shadow-2xl space-y-4">
+            <h3 className="text-base font-bold text-white">
+              Adjust Balance — {adjustBalanceTarget.first_name}
+            </h3>
+            <p className="text-xs text-slate-400">
+              Enter the new wallet balance (ETB) for {adjustBalanceTarget.email}.
+            </p>
+            <form onSubmit={submitAdjustBalance} className="space-y-4">
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                required
+                value={adjustBalanceInput}
+                onChange={(e) => setAdjustBalanceInput(e.target.value)}
+                className="w-full rounded-xl border border-white/10 bg-[#0c1017] px-3.5 py-2.5 text-sm text-white outline-none focus:border-teal-400"
+              />
+              <div className="flex justify-end gap-2.5">
+                <button
+                  type="button"
+                  disabled={adjustBalanceLoading}
+                  onClick={() => setAdjustBalanceTarget(null)}
+                  className="rounded-xl border border-white/10 px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/5 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={adjustBalanceLoading}
+                  className="rounded-xl bg-teal-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-teal-400 disabled:opacity-50"
+                >
+                  {adjustBalanceLoading ? "Saving..." : "Update Balance"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <ConfirmModal
+        open={Boolean(confirmModal?.open)}
+        title={confirmModal?.title || ""}
+        description={confirmModal?.description || ""}
+        confirmLabel={confirmModal?.confirmLabel || "Confirm"}
+        variant={confirmModal?.variant || "primary"}
+        loading={confirmLoading}
+        onCancel={() => {
+          if (!confirmLoading) setConfirmModal(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmModal || confirmLoading) return;
+          setConfirmLoading(true);
+          try {
+            await confirmModal.action();
+            setConfirmModal(null);
+          } finally {
+            setConfirmLoading(false);
+          }
+        }}
+      />
+      <ToastBanner toast={toast} onClose={clearToast} />
     </div>
   );
 }

@@ -7,7 +7,11 @@ import rateLimit from "express-rate-limit";
 import type { RowDataPacket, ResultSetHeader } from "mysql2/promise";
 import { pool } from "../../config/db.js";
 import { authenticateToken } from "../../middleware/auth.js";
-import { getStorageAdapter } from "../../shared/storage/storage.service.js";
+import {
+  getStorageAdapter,
+  LocalPrivateStorageAdapter,
+  type PrivateStorageAdapter,
+} from "../../shared/storage/storage.service.js";
 import { recordFailedCleanup } from "../../shared/storage/storageCleanup.service.js";
 import {
   validateProfileImageFile,
@@ -61,6 +65,31 @@ const safeUnlink = async (filePath?: string): Promise<void> => {
     }
   }
 };
+
+let fallbackProfileStorage: PrivateStorageAdapter | null = null;
+
+/**
+ * Resolves storage adapter for profile photos.
+ * Uses the configured S3/local PrivateStorageAdapter when available; in production without S3 env vars,
+ * falls back to local avatar storage (uploads/public/avatars) matching how public listing cover images work.
+ */
+function getProfilePhotoStorageAdapter(): PrivateStorageAdapter {
+  try {
+    return getStorageAdapter();
+  } catch (err) {
+    const msg = (err as Error)?.message || "";
+    if (msg.includes("Storage Configuration Error")) {
+      if (!fallbackProfileStorage) {
+        console.warn(
+          "[Profile Photo] S3 storage not configured in production; using local avatar storage (uploads/public/avatars)."
+        );
+        fallbackProfileStorage = new LocalPrivateStorageAdapter(path.resolve("uploads/public/avatars"));
+      }
+      return fallbackProfileStorage;
+    }
+    throw err;
+  }
+}
 
 export function buildProfileImageUrl(
   userId: number,
@@ -359,7 +388,7 @@ userRouter.post(
           return;
         }
 
-        const storage = getStorageAdapter();
+        const storage = getProfilePhotoStorageAdapter();
         let putResult: { storageKey: string; bytesWritten: number; checksumSha256: string };
         try {
           putResult = await storage.putObject(fileBuffer, validation.ext!);
@@ -526,7 +555,7 @@ userRouter.delete("/profile/photo", authenticateToken, async (req: Request, res:
 
     if (oldStorageKey) {
       try {
-        const storage = getStorageAdapter();
+        const storage = getProfilePhotoStorageAdapter();
         await storage.deleteObject(oldStorageKey);
       } catch (delErr) {
         await recordFailedCleanup(oldStorageKey, null, (delErr as Error).message);
@@ -578,7 +607,7 @@ userRouter.get("/profile-photo/:userId", async (req: Request, res: Response): Pr
       return;
     }
 
-    const storage = getStorageAdapter();
+    const storage = getProfilePhotoStorageAdapter();
     let buffer: Buffer;
     try {
       buffer = await storage.getObject(storageKey);

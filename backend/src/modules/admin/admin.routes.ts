@@ -186,6 +186,88 @@ adminRouter.patch("/users/:id", async (req: Request, res: Response): Promise<voi
 });
 
 /**
+ * DELETE /api/admin/users/:id
+ * Deletes a non-admin user account after verifying no active escrow trades or locked funds remain.
+ */
+adminRouter.delete("/users/:id", async (req: Request, res: Response): Promise<void> => {
+  const conn = await pool.getConnection();
+  try {
+    const userId = parseInt(req.params.id as string, 10);
+    if (isNaN(userId) || userId <= 0) {
+      res.status(400).json({ success: false, error: "Invalid user ID." });
+      return;
+    }
+
+    if (userId === req.user!.id) {
+      res.status(400).json({ success: false, error: "You cannot delete your own administrator account." });
+      return;
+    }
+
+    await conn.beginTransaction();
+
+    const [userRows] = await conn.query<RowDataPacket[]>(
+      "SELECT id, email, role, locked_balance FROM users WHERE id = ? LIMIT 1 FOR UPDATE",
+      [userId]
+    );
+
+    if (userRows.length === 0) {
+      await conn.rollback();
+      res.status(404).json({ success: false, error: "User not found." });
+      return;
+    }
+
+    const target = userRows[0];
+    if (target.role === "admin") {
+      await conn.rollback();
+      res.status(400).json({ success: false, error: "Cannot delete an administrator account. Demote role first." });
+      return;
+    }
+
+    if (Number(target.locked_balance) > 0) {
+      await conn.rollback();
+      res.status(409).json({
+        success: false,
+        error: "Cannot delete user while they have locked funds in escrow or pending withdrawals.",
+      });
+      return;
+    }
+
+    const [activeOrders] = await conn.query<RowDataPacket[]>(
+      `SELECT id FROM escrow_orders
+       WHERE (buyer_id = ? OR seller_id = ?) AND status = 'processing' AND is_closed = FALSE
+       LIMIT 1`,
+      [userId, userId]
+    );
+    if (activeOrders.length > 0) {
+      await conn.rollback();
+      res.status(409).json({
+        success: false,
+        error: "Cannot delete user with active processing escrow orders. Resolve or close active trades first.",
+      });
+      return;
+    }
+
+    await conn.query("DELETE FROM user_favorites WHERE user_id = ?", [userId]);
+    await conn.query("DELETE FROM notifications WHERE user_id = ?", [userId]);
+    await conn.query("DELETE FROM escrow_order_reads WHERE user_id = ?", [userId]);
+    await conn.query("DELETE FROM support_messages WHERE user_id = ?", [userId]);
+    await conn.query("DELETE FROM channels WHERE seller_id = ? AND status IN ('pending', 'rejected')", [userId]);
+    await conn.query("UPDATE channels SET seller_id = NULL WHERE seller_id = ?", [userId]);
+    await conn.query("DELETE FROM users WHERE id = ?", [userId]);
+
+    await conn.commit();
+
+    res.json({ success: true, message: `User #${userId} (${target.email}) deleted successfully.` });
+  } catch (error: unknown) {
+    await conn.rollback();
+    console.error("[Admin Delete User Error]:", error);
+    res.status(500).json({ success: false, error: (error as Error).message });
+  } finally {
+    conn.release();
+  }
+});
+
+/**
  * GET /api/admin/channels
  * Returns channel and digital product listings with seller details and filtering.
  */
