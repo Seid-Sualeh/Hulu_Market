@@ -271,8 +271,9 @@ channelsRouter.post("/", authenticateToken, async (req: Request, res: Response):
 
     // 2. Existing Social Media Channel Validation
     const resolvedName = (name || title || "").trim();
-    if (!resolvedName || !platform || !price) {
-      res.status(400).json({ success: false, error: "Channel name, platform, and price are required." });
+    const numPrice = Number(price);
+    if (!resolvedName || typeof platform !== "string" || !platform.trim() || !Number.isFinite(numPrice) || numPrice <= 0) {
+      res.status(400).json({ success: false, error: "Channel name, platform, and a valid positive price are required." });
       return;
     }
 
@@ -290,11 +291,11 @@ channelsRouter.post("/", authenticateToken, async (req: Request, res: Response):
       [
         targetSellerId,
         resolvedName,
-        platform,
+        platform.trim(),
         category || "General",
         subscribers ? String(subscribers) : "0",
         views_or_likes ? String(views_or_likes) : "0",
-        Number(price),
+        numPrice,
         link_url || "",
         screenshot_url || null,
         supporting_screenshots ? (typeof supporting_screenshots === "string" ? supporting_screenshots : JSON.stringify(supporting_screenshots)) : null,
@@ -339,6 +340,11 @@ channelsRouter.post("/", authenticateToken, async (req: Request, res: Response):
 channelsRouter.patch("/:id/resubmit", authenticateToken, async (req: Request, res: Response): Promise<void> => {
   try {
     const channelId = parseInt(req.params.id as string, 10);
+    if (isNaN(channelId) || channelId <= 0) {
+      res.status(400).json({ success: false, error: "Invalid listing ID." });
+      return;
+    }
+
     const {
       name,
       title,
@@ -378,7 +384,54 @@ channelsRouter.patch("/:id/resubmit", authenticateToken, async (req: Request, re
       return;
     }
 
+    if (channel.status !== "rejected") {
+      res.status(400).json({
+        success: false,
+        error: `Only rejected listings can be resubmitted (current status: '${channel.status}').`,
+      });
+      return;
+    }
+
     const resolvedName = (name || title || null)?.trim() || null;
+
+    let validatedPrice: number | null = null;
+    if (price !== undefined && price !== null && price !== "") {
+      const numPrice = Number(price);
+      if (!Number.isFinite(numPrice) || numPrice <= 0) {
+        res.status(400).json({ success: false, error: "Price must be a valid finite number greater than zero." });
+        return;
+      }
+      validatedPrice = numPrice;
+    } else {
+      const existingPrice = Number(channel.price);
+      if (!Number.isFinite(existingPrice) || existingPrice <= 0) {
+        res.status(400).json({ success: false, error: "A valid positive price is required." });
+        return;
+      }
+    }
+
+    if (channel.listing_type === DIGITAL_PRODUCT_CATEGORY_SLUG) {
+      const digitalValidation = validateDigitalProductInput({
+        name: resolvedName ?? channel.name,
+        category: category ?? channel.category,
+        listing_type: channel.listing_type,
+        subcategory: subcategory ?? channel.subcategory,
+        file_format: file_format ?? channel.file_format,
+        page_count: page_count !== undefined ? page_count : channel.page_count,
+        language: language ?? channel.language,
+        price: validatedPrice ?? channel.price,
+        description: description ?? channel.description,
+        digital_metadata: digital_metadata ?? channel.digital_metadata,
+      });
+      if (!digitalValidation.valid) {
+        res.status(400).json({
+          success: false,
+          error: digitalValidation.errors[0] || "Invalid digital product listing data.",
+          errors: digitalValidation.errors,
+        });
+        return;
+      }
+    }
 
     await pool.query(
       `UPDATE channels SET
@@ -416,7 +469,7 @@ channelsRouter.patch("/:id/resubmit", authenticateToken, async (req: Request, re
         digital_metadata ? (typeof digital_metadata === "string" ? digital_metadata : JSON.stringify(digital_metadata)) : null,
         subscribers || null,
         views_or_likes || null,
-        price ? Number(price) : null,
+        validatedPrice,
         link_url || null,
         screenshot_url || null,
         supporting_screenshots ? (typeof supporting_screenshots === "string" ? supporting_screenshots : JSON.stringify(supporting_screenshots)) : null,

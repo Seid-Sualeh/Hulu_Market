@@ -1,4 +1,5 @@
 import "dotenv/config";
+import fs from "fs";
 import mysql from "mysql2/promise";
 import type { Pool, PoolOptions, RowDataPacket, PoolConnection } from "mysql2/promise";
 import bcrypt from "bcryptjs";
@@ -38,9 +39,20 @@ if (isProduction) {
   // Clean URI query string (e.g. ?ssl-mode=REQUIRED) so mysql2 does not trigger configuration warnings
   const cleanUri = rawUri.replace(/\?.*$/, "");
 
+  // Load managed database provider CA certificate if configured, and enforce strict TLS verification
+  const inlineCa = process.env.DB_SSL_CA ? process.env.DB_SSL_CA.replace(/\\n/g, "\n") : undefined;
+  const fileCa =
+    !inlineCa && process.env.DB_SSL_CA_PATH && fs.existsSync(process.env.DB_SSL_CA_PATH)
+      ? fs.readFileSync(process.env.DB_SSL_CA_PATH, "utf8")
+      : undefined;
+  const caCert = inlineCa || fileCa;
+
   poolConfig = {
     uri: cleanUri,
-    ssl: { rejectUnauthorized: false },
+    ssl: {
+      rejectUnauthorized: true,
+      ...(caCert ? { ca: caCert } : {}),
+    },
     waitForConnections: true,
     connectionLimit: 10,
     queueLimit: 0,

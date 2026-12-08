@@ -42,7 +42,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { useAuth, signInUser } from "@/lib/auth";
+import { useAuth } from "@/lib/auth";
 import { fetchBackend, resolveImageUrl } from "@/lib/api";
 
 function formatUploadUrl(url?: string | null): string {
@@ -772,11 +772,6 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const switchToAdminSession = () => {
-    signInUser("admin@hulumarket.com", "System Admin", "+251900000000", undefined, 1, 10000, "admin");
-    window.location.reload();
-  };
-
   if (!mounted) {
     return <div className="min-h-screen bg-[#0b0f17]" />;
   }
@@ -805,12 +800,12 @@ export default function AdminDashboardPage() {
             >
               Go to User Dashboard
             </Link>
-            <button
-              onClick={switchToAdminSession}
+            <Link
+              href="/auth/signin"
               className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-5 py-2.5 text-xs font-bold text-amber-300 hover:bg-amber-500/20 transition"
             >
               Sign In as Admin
-            </button>
+            </Link>
           </div>
         </div>
       </div>

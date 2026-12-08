@@ -107,8 +107,22 @@ export async function fetchBackend(path: string, init?: RequestInit): Promise<Re
     }
   }
 
-  return fetch(url, {
-    ...init,
-    headers,
-  });
+  try {
+    return await fetch(url, {
+      ...init,
+      headers,
+    });
+  } catch {
+    return new Response(
+      JSON.stringify({
+        success: false,
+        error: "Unable to reach the backend service.",
+      }),
+      {
+        status: 503,
+        statusText: "Service Unavailable",
+        headers: { "Content-Type": "application/json" },
+      }
+    );
+  }
 }

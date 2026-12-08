@@ -279,29 +279,29 @@ export default function DigitalProductsPage() {
           </div>
         </div>
 
-        {/* Subcategory Pills */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/[0.06]">
-          <span className="text-[11px] uppercase font-bold tracking-wider text-slate-500 mr-1 flex items-center gap-1">
+        {/* Category Dropdown */}
+        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
+          <label
+            htmlFor="digital-category-select"
+            className="text-[11px] uppercase font-bold tracking-wider text-slate-500 flex items-center gap-1"
+          >
             <Filter className="size-3" />
             <span>Category:</span>
-          </span>
-          {SUBCATEGORIES.map((sub) => {
-            const isActive = selectedSubcategory === sub.id;
-            return (
-              <button
-                key={sub.id}
-                type="button"
-                onClick={() => handleSubcategoryChange(sub.id)}
-                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                  isActive
-                    ? "bg-[#D4AF37] text-slate-950 shadow-md shadow-[#D4AF37]/20"
-                    : "border border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.08] hover:text-white"
-                }`}
-              >
-                {sub.label}
-              </button>
-            );
-          })}
+          </label>
+          <div className="w-full sm:w-56">
+            <select
+              id="digital-category-select"
+              value={selectedSubcategory}
+              onChange={(e) => handleSubcategoryChange(e.target.value)}
+              className="w-full rounded-xl border border-white/10 bg-[#0a0d14] px-3.5 py-2 text-xs sm:text-sm text-slate-200 focus:border-[#D4AF37] focus:outline-none focus:ring-1 focus:ring-[#D4AF37]"
+            >
+              {SUBCATEGORIES.map((sub) => (
+                <option key={sub.id} value={sub.id} className="bg-[#101520] text-slate-200">
+                  {sub.label}
+                </option>
+              ))}
+            </select>
+          </div>
 
           {/* Clear Filters Button if any filter active */}
           {hasActiveFilters && (

@@ -29,26 +29,44 @@ export default function Header() {
       return;
     }
 
+    const token = typeof window !== "undefined" ? localStorage.getItem("hulu_token") : null;
+    if (!token) {
+      setUnreadCount(0);
+      return;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
+
     const fetchNotificationsCount = async () => {
       try {
-        const res = await fetchBackend("user/notifications/unread-count");
+        const res = await fetchBackend("user/notifications/unread-count", {
+          signal: controller.signal,
+        });
+        if (cancelled) return;
         if (res.ok) {
           const data = await res.json();
-          if (data.success && typeof data.count === "number") {
+          if (!cancelled && data.success && typeof data.count === "number") {
             setUnreadCount(data.count);
             return;
           }
         }
-        // Fallback
-        const fallbackRes = await fetchBackend("user/notifications");
-        if (fallbackRes.ok) {
-          const data = await fallbackRes.json();
-          if (data.success && Array.isArray(data.notifications)) {
-            const unread = data.notifications.filter((n: any) => !n.is_read).length;
-            setUnreadCount(unread);
+        // Only fall back when endpoint is missing (404) or returned ok without count; skip on 401/5xx network errors
+        if (res.status === 404 || res.ok) {
+          const fallbackRes = await fetchBackend("user/notifications", {
+            signal: controller.signal,
+          });
+          if (!cancelled && fallbackRes.ok) {
+            const data = await fallbackRes.json();
+            if (!cancelled && data.success && Array.isArray(data.notifications)) {
+              const unread = data.notifications.filter((n: any) => !n.is_read).length;
+              setUnreadCount(unread);
+            }
           }
         }
-      } catch {}
+      } catch {
+        // Ignore transient network errors during background polling
+      }
     };
 
     fetchNotificationsCount();
@@ -58,6 +76,8 @@ export default function Header() {
     };
     window.addEventListener("hulu_notifications_updated", handleNotificationsUpdate);
     return () => {
+      cancelled = true;
+      controller.abort();
       clearInterval(interval);
       window.removeEventListener("hulu_notifications_updated", handleNotificationsUpdate);
     };

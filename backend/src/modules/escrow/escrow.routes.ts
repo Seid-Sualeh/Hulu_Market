@@ -3,6 +3,7 @@ import type { RowDataPacket, ResultSetHeader } from "mysql2/promise";
 import { pool } from "../../config/db.js";
 import { authenticateToken, requireAdmin } from "../../middleware/auth.js";
 import { createNotification } from "../notifications/notifications.service.js";
+import { canAttachPrivateFileToOrder } from "../../shared/upload/privateFileAuth.js";
 
 export const escrowRouter = Router();
 
@@ -729,6 +730,18 @@ escrowRouter.post("/orders/:id/messages", authenticateToken, async (req: Request
       await conn.rollback();
       res.status(403).json({ success: false, error: "Only participants in this trade may send messages." });
       return;
+    }
+
+    if (typeof attachmentUrl === "string" && attachmentUrl.trim()) {
+      const allowedAttachment = await canAttachPrivateFileToOrder(conn, attachmentUrl, orderId, currentUserId);
+      if (!allowedAttachment) {
+        await conn.rollback();
+        res.status(403).json({
+          success: false,
+          error: "Access denied. You cannot attach a private file belonging to another order or user.",
+        });
+        return;
+      }
     }
 
     const senderDisplayName = isAdmin

@@ -17,6 +17,9 @@ import { disputesRouter } from "./modules/disputes/disputes.routes.js";
 import { supportRouter } from "./modules/support/support.routes.js";
 import { uploadRouter } from "./shared/upload/upload.routes.js";
 import { getJwtSecret } from "./middleware/auth.js";
+import type { RowDataPacket } from "mysql2/promise";
+import { pool } from "./config/db.js";
+import { authorizePrivateUploadAccess } from "./shared/upload/privateFileAuth.js";
 
 export function createApp(frontendOrigin?: string) {
   const app = express();
@@ -181,8 +184,8 @@ export function createApp(frontendOrigin?: string) {
   app.use("/upload", uploadRouter);
   app.use("/api/upload", uploadRouter);
 
-  // 1. Authenticated access for private uploads (deposit receipts, escrow screenshots, voice recordings)
-  const privateHandler = (req: express.Request, res: express.Response): void => {
+  // 1. Authenticated + ownership-verified access for private uploads (deposit receipts, escrow attachments)
+  const privateHandler = async (req: express.Request, res: express.Response): Promise<void> => {
     // Extract token from Authorization header OR ?token= query parameter FIRST to prevent enumeration
     let token: string | null = null;
     const authHeader = req.headers["authorization"];
@@ -200,18 +203,40 @@ export function createApp(frontendOrigin?: string) {
       return;
     }
 
+    let decodedUserId: number | undefined;
     try {
       const decoded = jwt.verify(token, getJwtSecret()) as {
         userId?: number;
         id?: number;
         role?: string;
       };
+      decodedUserId = decoded.userId || decoded.id;
+    } catch {
+      res.status(401).json({
+        success: false,
+        error: "Session expired or invalid token for private file access.",
+      });
+      return;
+    }
 
-      const userId = decoded.userId || decoded.id;
-      if (!userId) {
-        res.status(401).json({ success: false, error: "Invalid authentication token." });
+    if (!decodedUserId) {
+      res.status(401).json({ success: false, error: "Invalid authentication token." });
+      return;
+    }
+
+    try {
+      // Verify live user and role from DB
+      const [userRows] = await pool.query<RowDataPacket[]>(
+        "SELECT id, role FROM users WHERE id = ? LIMIT 1",
+        [decodedUserId]
+      );
+      if (userRows.length === 0) {
+        res.status(401).json({ success: false, error: "User account not found." });
         return;
       }
+
+      const currentUserId = Number(userRows[0].id);
+      const isAdmin = String(userRows[0].role) === "admin";
 
       // Prevent path traversal
       const rawParam = Array.isArray(req.params.filename) ? req.params.filename[0] : req.params.filename;
@@ -222,17 +247,35 @@ export function createApp(frontendOrigin?: string) {
       }
 
       const filePath = path.join(path.resolve("uploads/private"), safeFilename);
-      if (!fs.existsSync(filePath)) {
+      const fileExists = fs.existsSync(filePath);
+
+      // Enforce object-level ownership/participation authorization
+      const access = await authorizePrivateUploadAccess(safeFilename, currentUserId, isAdmin);
+      if (!access.allowed) {
+        if (!access.hasDbRecord && !fileExists) {
+          res.status(404).json({ success: false, error: "Private file not found." });
+          return;
+        }
+        res.status(403).json({
+          success: false,
+          error: access.reason || "Access denied. You are not authorized to access this private file.",
+        });
+        return;
+      }
+
+      if (!fileExists) {
         res.status(404).json({ success: false, error: "Private file not found." });
         return;
       }
 
-      // Serve private file safely to verified authenticated user
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "private, no-store");
       res.sendFile(filePath);
-    } catch {
-      res.status(401).json({
+    } catch (err) {
+      console.error("[Private File Access Error]:", err);
+      res.status(500).json({
         success: false,
-        error: "Session expired or invalid token for private file access.",
+        error: "Failed to authorize private file access.",
       });
     }
   };

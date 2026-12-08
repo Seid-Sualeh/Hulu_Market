@@ -2,6 +2,7 @@ import { Router, Request, Response } from "express";
 import type { RowDataPacket, ResultSetHeader } from "mysql2/promise";
 import { pool } from "../../config/db.js";
 import { authenticateToken } from "../../middleware/auth.js";
+import { canAttachPrivateFileToTransaction } from "../../shared/upload/privateFileAuth.js";
 
 export const transactionsRouter = Router();
 
@@ -26,6 +27,17 @@ transactionsRouter.post("/deposit", authenticateToken, async (req: Request, res:
 
     // Derive target user id strictly from verified JWT
     const targetUserId = req.user!.id;
+
+    if (typeof screenshotUrl === "string" && screenshotUrl.trim()) {
+      const allowedAttachment = await canAttachPrivateFileToTransaction(pool, screenshotUrl, targetUserId);
+      if (!allowedAttachment) {
+        res.status(403).json({
+          success: false,
+          error: "Access denied. You cannot attach another user's private file.",
+        });
+        return;
+      }
+    }
 
     const refCode = referenceCode || `DEP-${Math.floor(100000 + Math.random() * 900000)}`;
 
