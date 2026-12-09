@@ -1,7 +1,14 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
-type Platform = "telegram" | "youtube" | "facebook" | "instagram" | "tiktok";
+type Platform =
+  | "telegram"
+  | "youtube"
+  | "facebook"
+  | "instagram"
+  | "tiktok"
+  | "linkedin"
+  | "x";
 
 const platforms: Platform[] = [
   "telegram",
@@ -9,6 +16,8 @@ const platforms: Platform[] = [
   "facebook",
   "instagram",
   "tiktok",
+  "linkedin",
+  "x",
 ];
 
 export const metadata: Metadata = {

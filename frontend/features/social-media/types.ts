@@ -4,12 +4,21 @@ export type PlatformType =
   | "instagram"
   | "tiktok"
   | "telegram"
-  | "facebook";
+  | "facebook"
+  | "linkedin"
+  | "x";
 
 export interface ChannelItem {
   id: string;
   name: string;
-  platform: "youtube" | "instagram" | "tiktok" | "telegram" | "facebook";
+  platform:
+    | "youtube"
+    | "instagram"
+    | "tiktok"
+    | "telegram"
+    | "facebook"
+    | "linkedin"
+    | "x";
   category: string;
   isNew?: boolean;
   linkText: string;

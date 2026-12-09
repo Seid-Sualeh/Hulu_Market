@@ -62,7 +62,7 @@ export default function SocialMediaPage() {
         setPendingBuy(JSON.parse(stored));
       }
       const p = new URLSearchParams(window.location.search).get("platform");
-      if (p && ["telegram", "youtube", "tiktok", "instagram", "facebook"].includes(p.toLowerCase())) {
+      if (p && ["telegram", "youtube", "tiktok", "instagram", "facebook", "linkedin", "x"].includes(p.toLowerCase())) {
         setPlatform(p.toLowerCase() as PlatformType);
       }
     } catch {}
