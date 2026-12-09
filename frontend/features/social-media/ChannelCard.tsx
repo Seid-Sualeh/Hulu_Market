@@ -27,6 +27,7 @@ export default function ChannelCard({
   isBuying = false,
 }: ChannelCardProps) {
   const [starred, setStarred] = useState(false);
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
 
   const rawChannelId = (channel as any).dbId
     ? Number((channel as any).dbId)
@@ -254,7 +255,7 @@ export default function ChannelCard({
           {/* Avatar & Channel info */}
           <div className="flex items-start gap-2.5 min-w-0 flex-1">
             <div className="size-12 shrink-0 rounded-2xl overflow-hidden ring-1 ring-white/10 bg-slate-800 shadow-inner flex items-center justify-center">
-              {channel.screenshot_url ? (
+              {channel.screenshot_url && failedImageUrl !== channel.screenshot_url ? (
                 <img
                   src={
                     channel.screenshot_url.startsWith("http")
@@ -274,7 +275,7 @@ export default function ChannelCard({
                     if (!target.src.includes(host) && channel.screenshot_url) {
                       target.src = `${host}${channel.screenshot_url.startsWith("/") ? "" : "/"}${channel.screenshot_url}`;
                     } else {
-                      target.style.display = "none";
+                      setFailedImageUrl(channel.screenshot_url ?? null);
                     }
                   }}
                 />

@@ -57,6 +57,20 @@ npm run build
 npm start
 ```
 
+## Managed database TLS
+
+For production, configure `DATABASE_URL` (or `PRODUCTION_DATABASE_URL`) in the
+backend deployment environment. If the managed MySQL provider uses a private
+or self-signed certificate authority, also set `DB_SSL_CA` to the provider's
+CA certificate in PEM format. In Render, add it as a multiline environment
+variable using the CA certificate downloaded from your database provider.
+Alternatively, set `DB_SSL_CA_PATH` to a PEM file path available to the backend.
+
+The backend verifies the database certificate chain; do not disable certificate
+verification. A `self-signed certificate in certificate chain` error means the
+provider CA is missing or does not match. Database-backed API requests, including
+sign-in and marketplace listings, will fail until the CA is configured correctly.
+
 ## Structure
 
 ```text
