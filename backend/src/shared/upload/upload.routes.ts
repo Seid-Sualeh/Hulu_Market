@@ -5,6 +5,7 @@ import fs from "fs";
 import crypto from "crypto";
 import rateLimit from "express-rate-limit";
 import { authenticateToken } from "../../middleware/auth.js";
+import { getStorageAdapter, S3PrivateStorageAdapter } from "../storage/storage.service.js";
 
 export const uploadRouter = Router();
 
@@ -207,39 +208,69 @@ uploadRouter.post(
         return;
       }
 
-      const filePath = req.file.path;
-      const ext = path.extname(req.file.filename).toLowerCase();
+      const uploadedFile = req.file;
+      const filePath = uploadedFile.path;
+      const ext = path.extname(uploadedFile.filename).toLowerCase();
 
-      // Validate real file content / magic bytes
-      if (!validateMagicBytes(filePath, ext)) {
-        try {
-          fs.unlinkSync(filePath);
-        } catch {}
-        res.status(400).json({
-          success: false,
-          error: "Invalid file content: binary signature does not match allowed media type.",
+      void (async () => {
+        if (!validateMagicBytes(filePath, ext)) {
+          await fs.promises.unlink(filePath);
+          res.status(400).json({
+            success: false,
+            error: "Invalid file content: binary signature does not match allowed media type.",
+          });
+          return;
+        }
+
+        const isPrivate =
+          req.query.visibility === "private" ||
+          req.body?.visibility === "private" ||
+          req.query.type === "deposit" ||
+          req.query.type === "escrow";
+
+        let fileUrl: string;
+        if (!isPrivate && process.env.NODE_ENV === "production") {
+          try {
+            const storage = getStorageAdapter();
+            if (!(storage instanceof S3PrivateStorageAdapter)) {
+              throw new Error("Production public uploads require S3-compatible object storage.");
+            }
+            const stored = await storage.putPublicImage(
+              await fs.promises.readFile(filePath),
+              ext,
+              uploadedFile.mimetype
+            );
+            fileUrl = `/uploads/public/${stored.storageKey}`;
+          } finally {
+            try {
+              await fs.promises.unlink(filePath);
+            } catch (cleanupError) {
+              console.warn("[Public Upload Temporary File Cleanup Error]:", cleanupError);
+            }
+          }
+        } else {
+          fileUrl = isPrivate
+            ? `/uploads/private/${uploadedFile.filename}`
+            : `/uploads/public/${uploadedFile.filename}`;
+        }
+
+        res.status(201).json({
+          success: true,
+          url: fileUrl,
+          filename: path.basename(fileUrl),
+          originalName: uploadedFile.originalname,
+          size: uploadedFile.size,
+          mimetype: uploadedFile.mimetype,
+          isPrivate,
         });
-        return;
-      }
-
-      const isPrivate =
-        req.query.visibility === "private" ||
-        req.body?.visibility === "private" ||
-        req.query.type === "deposit" ||
-        req.query.type === "escrow";
-
-      const fileUrl = isPrivate
-        ? `/uploads/private/${req.file.filename}`
-        : `/uploads/public/${req.file.filename}`;
-
-      res.status(201).json({
-        success: true,
-        url: fileUrl,
-        filename: req.file.filename,
-        originalName: req.file.originalname,
-        size: req.file.size,
-        mimetype: req.file.mimetype,
-        isPrivate,
+      })().catch((error: unknown) => {
+        console.error("[Public Upload Storage Error]:", error);
+        if (!res.headersSent) {
+          res.status(500).json({
+            success: false,
+            error: "Failed to store the uploaded file. Please try again.",
+          });
+        }
       });
     });
   }

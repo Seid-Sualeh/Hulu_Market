@@ -28,10 +28,12 @@ async function runStorageVerification() {
   // --- MOCK S3-COMPATIBLE SERVER (TASK 1) ---
   // Implements in-memory S3 storage and validates AWS SigV4 authorization headers
   const mockS3Store = new Map<string, Buffer>();
-  let mockS3ReceivedAuthHeaders: string[] = [];
+  const mockS3ReceivedAuthHeaders: string[] = [];
+  const mockS3ReceivedContentTypes: string[] = [];
   const mockS3Server = http.createServer((req, res) => {
     const authHeader = req.headers["authorization"] || "";
     mockS3ReceivedAuthHeaders.push(authHeader);
+    mockS3ReceivedContentTypes.push(String(req.headers["content-type"] || ""));
 
     const parsedUrl = new URL(req.url || "/", `http://${req.headers.host}`);
     const key = parsedUrl.pathname.split("/").filter(Boolean).slice(1).join("/");
@@ -243,9 +245,28 @@ async function runStorageVerification() {
       const existsAfterDelete = await s3Adapter.objectExists(putResult.storageKey);
       assert(existsAfterDelete === false, "Test 1e: (Mock S3) DELETE object with SigV4 purges object");
 
+      const publicImage = await s3Adapter.putPublicImage(
+        Buffer.from("public image bytes"),
+        "jpg",
+        "image/jpeg"
+      );
+      assert(
+        /^upload-[a-f0-9]{40}\.jpg$/.test(publicImage.storageKey),
+        "Test 1f: (Mock S3) Public image keys use a distinct non-private namespace"
+      );
+      assert(
+        mockS3ReceivedContentTypes.includes("image/jpeg"),
+        "Test 1g: (Mock S3) Public image upload preserves its image MIME type"
+      );
+      assert(
+        (await s3Adapter.getObject(publicImage.storageKey)).equals(Buffer.from("public image bytes")),
+        "Test 1h: (Mock S3) Public image can be retrieved after upload"
+      );
+      await s3Adapter.deleteObject(publicImage.storageKey);
+
       // Verify SigV4 header format in mock requests
       const allHadSigV4 = mockS3ReceivedAuthHeaders.every((h) => h.startsWith("AWS4-HMAC-SHA256 Credential="));
-      assert(allHadSigV4, "Test 1f: (Mock S3) All S3 operations sent valid SigV4 authorization headers");
+      assert(allHadSigV4, "Test 1i: (Mock S3) All S3 operations sent valid SigV4 authorization headers");
 
       // Reset env
       process.env.S3_BUCKET_NAME = prevBucket;

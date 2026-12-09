@@ -20,6 +20,7 @@ import { getJwtSecret } from "./middleware/auth.js";
 import type { RowDataPacket } from "mysql2/promise";
 import { pool } from "./config/db.js";
 import { authorizePrivateUploadAccess } from "./shared/upload/privateFileAuth.js";
+import { getStorageAdapter } from "./shared/storage/storage.service.js";
 
 export function createApp(frontendOrigin?: string) {
   const app = express();
@@ -290,6 +291,41 @@ export function createApp(frontendOrigin?: string) {
   }
   app.use("/uploads/public", express.static(publicUploadsPath));
   app.use("/api/uploads/public", express.static(publicUploadsPath));
+
+  const publicObjectHandler: express.RequestHandler = (req, res, next) => {
+    if (!isProduction) {
+      next();
+      return;
+    }
+
+    const filename = String(req.params.filename || "");
+    if (!/^upload-[a-f0-9]{40}\.(?:jpg|jpeg|png|webp|gif|webm|ogg|mp4|mp3)$/i.test(filename)) {
+      res.status(404).end();
+      return;
+    }
+
+    void (async () => {
+      const storage = getStorageAdapter();
+      const image = await storage.getObject(filename);
+      res
+        .set("Cache-Control", "public, max-age=31536000, immutable")
+        .type(path.extname(filename))
+        .send(image);
+    })().catch((error: unknown) => {
+      if (error instanceof Error && error.message === "Storage object not found.") {
+        res.status(404).end();
+        return;
+      }
+      console.error("[Public Upload Read Error]:", error);
+      if (!res.headersSent) {
+        res.status(502).json({ success: false, error: "Unable to retrieve this image." });
+      }
+    });
+  };
+  app.get(
+    ["/uploads/public/:filename", "/api/uploads/public/:filename"],
+    publicObjectHandler
+  );
 
   // Backwards compatibility for existing public marketplace files
   app.use("/uploads", express.static(publicUploadsPath));
