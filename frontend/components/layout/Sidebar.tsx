@@ -16,7 +16,7 @@ import {
   type NavigationEntry,
   type NavigationLink,
 } from "./navigation";
-import { useAuth } from "@/lib/auth";
+import { signOutUser, useAuth } from "@/lib/auth";
 import { fetchBackend, resolveImageUrl } from "@/lib/api";
 import PwaInstallButton from "@/features/pwa/PwaInstallButton";
 
@@ -220,8 +220,17 @@ export function SidebarNavigation({
       setUnreadNotifications(0);
       return;
     }
+    if (!localStorage.getItem("hulu_token")) {
+      signOutUser();
+      return;
+    }
 
     const fetchBadgeCounts = async () => {
+      if (!localStorage.getItem("hulu_token")) {
+        signOutUser();
+        return;
+      }
+
       try {
         // 1. Fetch unread inbox message count for the authenticated user:
         //    - Unread escrow chat messages (tracked per user per order via escrow_order_reads)
@@ -234,6 +243,11 @@ export function SidebarNavigation({
           fetchBackend("support/unread-count").catch(() => null),
           fetchBackend("user/notifications/unread-count").catch(() => null),
         ]);
+
+        if ([escrowRes, supportRes, notifRes].some((response) => response?.status === 401)) {
+          signOutUser();
+          return;
+        }
 
         if (escrowRes && escrowRes.ok) {
           const data = await escrowRes.json();
