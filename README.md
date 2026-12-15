@@ -76,10 +76,12 @@ sign-in and marketplace listings, will fail until the CA is configured correctly
 Configure `STORAGE_PROVIDER=s3`, `S3_BUCKET_NAME`, `S3_REGION`,
 `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY` in the backend deployment
 environment. Set `S3_ENDPOINT` for S3-compatible providers that do not use the
-default AWS endpoint. Public product covers and social channel images are
-stored in object storage and served through the backend; local development keeps
-using local uploads. Existing production image links that already return 404
-must be uploaded again after storage is configured.
+default AWS endpoint; it may be a hostname or a full HTTP(S) URL (hostnames
+default to HTTPS). Set `S3_REGION` to the storage provider's bucket region. Public
+product covers and social channel images are stored in object storage and served
+through the backend; local development keeps using local uploads. Existing
+production image links that already return 404 must be uploaded again after
+storage is configured.
 
 ## Structure
 

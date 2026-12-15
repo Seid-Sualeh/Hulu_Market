@@ -107,7 +107,22 @@ export class S3PrivateStorageAdapter implements PrivateStorageAdapter {
   constructor() {
     this.bucket = (process.env.S3_BUCKET_NAME || "").trim();
     this.region = (process.env.S3_REGION || "us-east-1").trim();
-    this.endpoint = (process.env.S3_ENDPOINT || `https://s3.${this.region}.amazonaws.com`).trim();
+    const configuredEndpoint = (process.env.S3_ENDPOINT || "").trim();
+    const endpoint = configuredEndpoint
+      ? configuredEndpoint.includes("://")
+        ? configuredEndpoint
+        : `https://${configuredEndpoint}`
+      : `https://s3.${this.region}.amazonaws.com`;
+    let parsedEndpoint: URL;
+    try {
+      parsedEndpoint = new URL(endpoint);
+    } catch {
+      throw new Error("[Storage Configuration Error] S3_ENDPOINT must be a valid HTTP(S) URL or hostname.");
+    }
+    if (parsedEndpoint.protocol !== "http:" && parsedEndpoint.protocol !== "https:") {
+      throw new Error("[Storage Configuration Error] S3_ENDPOINT must use HTTP or HTTPS.");
+    }
+    this.endpoint = parsedEndpoint.toString().replace(/\/+$/, "");
     this.accessKeyId = (process.env.S3_ACCESS_KEY_ID || "").trim();
     this.secretAccessKey = (process.env.S3_SECRET_ACCESS_KEY || "").trim();
 

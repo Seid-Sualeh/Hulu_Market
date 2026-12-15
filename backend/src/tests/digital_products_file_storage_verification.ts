@@ -268,6 +268,27 @@ async function runStorageVerification() {
       const allHadSigV4 = mockS3ReceivedAuthHeaders.every((h) => h.startsWith("AWS4-HMAC-SHA256 Credential="));
       assert(allHadSigV4, "Test 1i: (Mock S3) All S3 operations sent valid SigV4 authorization headers");
 
+      const originalFetch = globalThis.fetch;
+      let endpointUploadUrl = "";
+      try {
+        process.env.S3_ENDPOINT = "s3.us-east-005.backblazeb2.com";
+        process.env.S3_REGION = "us-east-005";
+        const endpointAdapter = new S3PrivateStorageAdapter();
+        globalThis.fetch = async (input) => {
+          endpointUploadUrl = String(input);
+          return new Response(null, { status: 200 });
+        };
+        await endpointAdapter.putPublicImage(Buffer.from("endpoint test"), "png", "image/png");
+      } finally {
+        globalThis.fetch = originalFetch;
+        process.env.S3_ENDPOINT = mockS3Endpoint;
+        process.env.S3_REGION = "us-east-1";
+      }
+      assert(
+        endpointUploadUrl.startsWith("https://s3.us-east-005.backblazeb2.com/hulu-private-test-bucket/upload-"),
+        "Test 1j: Scheme-less S3 endpoint defaults to HTTPS"
+      );
+
       // Reset env
       process.env.S3_BUCKET_NAME = prevBucket;
       process.env.S3_ACCESS_KEY_ID = prevKey;
