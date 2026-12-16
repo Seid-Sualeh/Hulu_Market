@@ -278,6 +278,32 @@ export class S3PrivateStorageAdapter implements PrivateStorageAdapter {
     };
   }
 
+  async putPrivateUpload(
+    buffer: Buffer,
+    fileExtension: string,
+    contentType: string
+  ): Promise<StoragePutResult> {
+    const ext = fileExtension.replace(/^\./, "").toLowerCase().slice(0, 10);
+    const storageKey = `priv_upload-${crypto.randomBytes(20).toString("hex")}.${ext}`;
+    const checksumSha256 = crypto.createHash("sha256").update(buffer).digest("hex");
+    const { url, headers } = this.signRequest("PUT", storageKey, buffer, contentType);
+    const res = await fetch(url, {
+      method: "PUT",
+      headers,
+      body: new Uint8Array(buffer),
+    });
+
+    if (!res.ok) {
+      throw new Error(await this.formatS3HttpError("upload", res));
+    }
+
+    return {
+      storageKey,
+      bytesWritten: buffer.length,
+      checksumSha256,
+    };
+  }
+
   async getObject(storageKey: string): Promise<Buffer> {
     const { url, headers } = this.signRequest("GET", storageKey);
     const res = await fetch(url, { method: "GET", headers });

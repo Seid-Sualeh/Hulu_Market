@@ -229,23 +229,24 @@ uploadRouter.post(
           req.query.type === "escrow";
 
         let fileUrl: string;
-        if (!isPrivate && process.env.NODE_ENV === "production") {
+        if (process.env.NODE_ENV === "production") {
           try {
             const storage = getStorageAdapter();
             if (!(storage instanceof S3PrivateStorageAdapter)) {
-              throw new Error("Production public uploads require S3-compatible object storage.");
+              throw new Error("Production uploads require S3-compatible object storage.");
             }
-            const stored = await storage.putPublicImage(
-              await fs.promises.readFile(filePath),
-              ext,
-              uploadedFile.mimetype
-            );
-            fileUrl = `/uploads/public/${stored.storageKey}`;
+            const fileBuffer = await fs.promises.readFile(filePath);
+            const stored = isPrivate
+              ? await storage.putPrivateUpload(fileBuffer, ext, uploadedFile.mimetype)
+              : await storage.putPublicImage(fileBuffer, ext, uploadedFile.mimetype);
+            fileUrl = isPrivate
+              ? `/uploads/private/${stored.storageKey}`
+              : `/uploads/public/${stored.storageKey}`;
           } finally {
             try {
               await fs.promises.unlink(filePath);
             } catch (cleanupError) {
-              console.warn("[Public Upload Temporary File Cleanup Error]:", cleanupError);
+              console.warn("[Upload Temporary File Cleanup Error]:", cleanupError);
             }
           }
         } else {

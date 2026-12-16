@@ -264,14 +264,32 @@ export function createApp(frontendOrigin?: string) {
         return;
       }
 
-      if (!fileExists) {
-        res.status(404).json({ success: false, error: "Private file not found." });
+      if (fileExists) {
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Cache-Control", "private, no-store");
+        res.sendFile(filePath);
         return;
       }
 
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      res.setHeader("Cache-Control", "private, no-store");
-      res.sendFile(filePath);
+      if (isProduction) {
+        try {
+          const storage = getStorageAdapter();
+          const objectBuffer = await storage.getObject(safeFilename);
+          res.setHeader("X-Content-Type-Options", "nosniff");
+          res.setHeader("Cache-Control", "private, no-store");
+          res.type(path.extname(safeFilename));
+          res.send(objectBuffer);
+          return;
+        } catch (storageErr: unknown) {
+          if (storageErr instanceof Error && storageErr.message === "Storage object not found.") {
+            res.status(404).json({ success: false, error: "Private file not found." });
+            return;
+          }
+          throw storageErr;
+        }
+      }
+
+      res.status(404).json({ success: false, error: "Private file not found." });
     } catch (err) {
       console.error("[Private File Access Error]:", err);
       res.status(500).json({

@@ -39,6 +39,7 @@ import {
   Loader2,
   Paperclip,
   ShieldCheck,
+  Image as ImageIcon,
 } from "lucide-react";
 
 interface MyChannelListing {
@@ -107,6 +108,99 @@ export default function MyMarketPlacePage() {
   const [isUploadingFile, setIsUploadingFile] = useState<boolean>(false);
   const [fileUploadError, setFileUploadError] = useState<string | null>(null);
   const [fileUploadSuccess, setFileUploadSuccess] = useState<string | null>(null);
+
+  // Digital Product Cover Image Edit Modal State
+  const [coverModalListing, setCoverModalListing] = useState<MyChannelListing | null>(null);
+  const [selectedCoverFile, setSelectedCoverFile] = useState<File | null>(null);
+  const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
+  const [savingCover, setSavingCover] = useState<boolean>(false);
+  const [coverError, setCoverError] = useState<string | null>(null);
+
+  const openCoverModal = (listing: MyChannelListing) => {
+    setCoverModalListing(listing);
+    setSelectedCoverFile(null);
+    setCoverPreviewUrl(listing.screenshot_url ? resolveImageUrl(listing.screenshot_url) : null);
+    setCoverError(null);
+  };
+
+  const closeCoverModal = () => {
+    if (savingCover) return;
+    if (coverPreviewUrl && coverPreviewUrl.startsWith("blob:")) {
+      URL.revokeObjectURL(coverPreviewUrl);
+    }
+    setCoverModalListing(null);
+    setSelectedCoverFile(null);
+    setCoverPreviewUrl(null);
+    setCoverError(null);
+  };
+
+  const handleCoverFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCoverError(null);
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
+      setCoverError("Please select a valid image file (JPG, PNG, WEBP, or GIF).");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setCoverError("Cover image must be 10 MB or smaller.");
+      return;
+    }
+    if (coverPreviewUrl && coverPreviewUrl.startsWith("blob:")) {
+      URL.revokeObjectURL(coverPreviewUrl);
+    }
+    setSelectedCoverFile(file);
+    setCoverPreviewUrl(URL.createObjectURL(file));
+  };
+
+  const handleSaveCover = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!coverModalListing || !selectedCoverFile || savingCover) return;
+    setSavingCover(true);
+    setCoverError(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", selectedCoverFile);
+
+      const uploadRes = await fetchBackend("upload?visibility=public", {
+        method: "POST",
+        body: formData,
+      });
+      const uploadData = await uploadRes.json();
+      if (!uploadRes.ok || !uploadData.success || !uploadData.url) {
+        setCoverError(uploadData.error || "Failed to upload cover image.");
+        return;
+      }
+
+      const patchRes = await fetchBackend(`channels/${coverModalListing.id}/cover`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ screenshot_url: uploadData.url }),
+      });
+      const patchData = await patchRes.json();
+      if (!patchRes.ok || !patchData.success) {
+        setCoverError(patchData.error || "Failed to update cover image.");
+        return;
+      }
+
+      setChannels((prev) =>
+        prev.map((c) =>
+          c.id === coverModalListing.id ? { ...c, screenshot_url: patchData.screenshot_url } : c
+        )
+      );
+      showToast("success", "Cover image updated successfully.");
+      if (coverPreviewUrl && coverPreviewUrl.startsWith("blob:")) {
+        URL.revokeObjectURL(coverPreviewUrl);
+      }
+      setCoverModalListing(null);
+      setSelectedCoverFile(null);
+      setCoverPreviewUrl(null);
+    } catch {
+      setCoverError("Network error while updating cover image.");
+    } finally {
+      setSavingCover(false);
+    }
+  };
 
   const openFileUploadModal = async (listing: MyChannelListing) => {
     setUploadModalListing(listing);
@@ -560,18 +654,28 @@ export default function MyMarketPlacePage() {
                             </div>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => openFileUploadModal(item)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3 py-1.5 text-xs font-bold text-[#D4AF37] hover:bg-[#D4AF37]/20 transition"
-                          >
-                            <UploadCloud size={14} />
-                            <span>
-                              {Boolean((item.digital_metadata as any)?.file_attached)
-                                ? "Manage / Replace File"
-                                : "Attach Original File"}
-                            </span>
-                          </button>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openCoverModal(item)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/[0.08] transition"
+                            >
+                              <ImageIcon size={14} className="text-[#D4AF37]" />
+                              <span>Edit Cover</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openFileUploadModal(item)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3 py-1.5 text-xs font-bold text-[#D4AF37] hover:bg-[#D4AF37]/20 transition"
+                            >
+                              <UploadCloud size={14} />
+                              <span>
+                                {Boolean((item.digital_metadata as any)?.file_attached)
+                                  ? "Manage / Replace File"
+                                  : "Attach Original File"}
+                              </span>
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -786,6 +890,93 @@ export default function MyMarketPlacePage() {
                       <UploadCloud size={14} />
                       <span>{activeFileMeta ? "Replace File" : "Upload File"}</span>
                     </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {coverModalListing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="relative w-full max-w-md overflow-hidden rounded-3xl border border-white/10 bg-[#0e131d] p-6 shadow-2xl space-y-5">
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <span className="text-[10px] uppercase font-bold tracking-wider text-[#D4AF37] flex items-center gap-1.5">
+                  <ImageIcon size={13} />
+                  <span>Digital Product Cover</span>
+                </span>
+                <h3 className="text-lg font-extrabold text-white line-clamp-1">
+                  {coverModalListing.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={savingCover}
+                onClick={closeCoverModal}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-white/5 hover:text-white transition disabled:opacity-40"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCover} className="space-y-4">
+              <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#0a0d14] aspect-video flex items-center justify-center">
+                {coverPreviewUrl ? (
+                  <img
+                    src={coverPreviewUrl}
+                    alt={coverModalListing.name}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex flex-col items-center gap-2 text-slate-500 text-xs">
+                    <ImageIcon size={28} />
+                    <span>No cover image set</span>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Select New Cover Image (JPG, PNG, WEBP, GIF)
+                </label>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  onChange={handleCoverFileChange}
+                  disabled={savingCover}
+                  className="w-full rounded-xl border border-white/10 bg-[#0a0d14] px-3 py-2 text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-[#D4AF37]/20 file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-[#D4AF37] hover:file:bg-[#D4AF37]/30"
+                />
+              </div>
+
+              {coverError && (
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+                  {coverError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={savingCover}
+                  onClick={closeCoverModal}
+                  className="rounded-xl border border-white/10 px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/5 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={!selectedCoverFile || savingCover}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#D4AF37] px-5 py-2 text-xs font-bold text-slate-950 hover:brightness-110 disabled:opacity-50 transition"
+                >
+                  {savingCover ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" />
+                      <span>Saving Cover...</span>
+                    </>
+                  ) : (
+                    <span>Save Cover Image</span>
                   )}
                 </button>
               </div>

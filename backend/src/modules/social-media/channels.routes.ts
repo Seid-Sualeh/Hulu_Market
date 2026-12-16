@@ -492,6 +492,83 @@ channelsRouter.patch("/:id/resubmit", authenticateToken, async (req: Request, re
 });
 
 /**
+ * PATCH /api/channels/:id/cover
+ * Allows the authenticated owner of a digital product listing to update its cover image (screenshot_url).
+ * Strictly enforces owner-only authorization and digital product listing type.
+ */
+channelsRouter.patch("/:id/cover", authenticateToken, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const channelId = parseInt(req.params.id as string, 10);
+    if (isNaN(channelId) || channelId <= 0) {
+      res.status(400).json({ success: false, error: "Invalid listing ID." });
+      return;
+    }
+
+    const rawUrl = req.body?.screenshot_url ?? req.body?.coverUrl;
+    const cleanUrl = typeof rawUrl === "string" ? rawUrl.trim() : "";
+    if (
+      !cleanUrl ||
+      cleanUrl.length > 500 ||
+      cleanUrl.includes("..") ||
+      cleanUrl.toLowerCase().includes("/uploads/private/") ||
+      (!cleanUrl.startsWith("/uploads/public/") &&
+        !cleanUrl.startsWith("/api/uploads/public/") &&
+        !cleanUrl.startsWith("https://"))
+    ) {
+      res.status(400).json({
+        success: false,
+        error: "A valid public cover image URL is required.",
+      });
+      return;
+    }
+
+    const [existing] = await pool.query<RowDataPacket[]>(
+      "SELECT id, seller_id, listing_type FROM channels WHERE id = ? LIMIT 1",
+      [channelId]
+    );
+
+    if (existing.length === 0) {
+      res.status(404).json({ success: false, error: "Listing not found." });
+      return;
+    }
+
+    const listing = existing[0];
+    const currentUserId = req.user!.id;
+
+    if (!listing.seller_id || Number(listing.seller_id) !== currentUserId) {
+      res.status(403).json({
+        success: false,
+        error: "Access denied. You can only edit the cover image of your own digital product.",
+      });
+      return;
+    }
+
+    if (listing.listing_type !== DIGITAL_PRODUCT_CATEGORY_SLUG) {
+      res.status(400).json({
+        success: false,
+        error: "Cover image editing is only supported for digital product listings.",
+      });
+      return;
+    }
+
+    await pool.query(
+      "UPDATE channels SET screenshot_url = ?, updated_at = NOW() WHERE id = ? AND seller_id = ?",
+      [cleanUrl, channelId, currentUserId]
+    );
+
+    res.json({
+      success: true,
+      message: "Digital product cover image updated successfully.",
+      screenshot_url: cleanUrl,
+    });
+  } catch (error: unknown) {
+    const err = error as Error;
+    console.error("[Update Digital Cover Error]:", err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
  * GET /api/channels/my
  * Returns channels submitted by the authenticated seller.
  * Must be defined BEFORE /:id route in Express!

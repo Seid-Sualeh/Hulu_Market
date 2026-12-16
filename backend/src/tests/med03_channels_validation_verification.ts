@@ -102,6 +102,51 @@ async function run() {
       body: JSON.stringify({ price: 350 }),
     });
     assert(validResub.status === 200, "PATCH /resubmit accepts valid positive price on rejected listing (200)");
+
+    // 5. Digital product owner-only cover image editing
+    const [otherRes] = await pool.query<ResultSetHeader>(
+      "INSERT INTO users (first_name, last_name, email, phone, password_hash, balance, role) VALUES ('Other', 'User', ?, '0911999889', 'hash', 0, 'user')",
+      [`med03_other_${suffix}@test.local`]
+    );
+    const otherId = otherRes.insertId;
+    createdUserIds.push(otherId);
+    const otherToken = jwt.sign({ userId: otherId, email: `med03_other_${suffix}@test.local`, role: "user" }, getJwtSecret(), { expiresIn: "1h" });
+
+    const [digRes] = await pool.query<ResultSetHeader>(
+      `INSERT INTO channels (seller_id, name, platform, category, listing_type, subcategory, file_format, price, status)
+       VALUES (?, ?, 'Digital', 'Ebooks & Digital Products', 'ebooks-digital', 'Ebooks', 'PDF', 100, 'active')`,
+      [sellerId, `Digital Cover Test ${suffix}`]
+    );
+    const digId = digRes.insertId;
+    createdChannelIds.push(digId);
+
+    const coverOther = await fetch(`${baseUrl}/api/channels/${digId}/cover`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${otherToken}` },
+      body: JSON.stringify({ screenshot_url: "/uploads/public/upload-abc.png" }),
+    });
+    assert(coverOther.status === 403, "PATCH /:id/cover denies non-owner user (403)");
+
+    const coverSocial = await fetch(`${baseUrl}/api/channels/${okJson.channelId}/cover`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ screenshot_url: "/uploads/public/upload-abc.png" }),
+    });
+    assert(coverSocial.status === 400, "PATCH /:id/cover rejects non-digital social-media listing (400)");
+
+    const coverPrivate = await fetch(`${baseUrl}/api/channels/${digId}/cover`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ screenshot_url: "/uploads/private/secret.png" }),
+    });
+    assert(coverPrivate.status === 400, "PATCH /:id/cover rejects private upload URL (400)");
+
+    const coverOwner = await fetch(`${baseUrl}/api/channels/${digId}/cover`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ screenshot_url: "/uploads/public/upload-newcover123.png" }),
+    });
+    assert(coverOwner.status === 200, "PATCH /:id/cover updates cover image for digital product owner (200)");
   } finally {
     if (createdChannelIds.length) {
       await pool.query("DELETE FROM notifications WHERE user_id IN (?)", [createdUserIds]);
