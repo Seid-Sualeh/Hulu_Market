@@ -122,7 +122,13 @@ export class S3PrivateStorageAdapter implements PrivateStorageAdapter {
     if (parsedEndpoint.protocol !== "http:" && parsedEndpoint.protocol !== "https:") {
       throw new Error("[Storage Configuration Error] S3_ENDPOINT must use HTTP or HTTPS.");
     }
-    this.endpoint = parsedEndpoint.toString().replace(/\/+$/, "");
+    let normalizedEndpoint = parsedEndpoint.toString().replace(/\/+$/, "");
+    // If S3_ENDPOINT was configured with a trailing /<bucket> path, strip it so path-style requests don't double the bucket
+    const bucketSuffix = `/${this.bucket}`;
+    if (this.bucket && parsedEndpoint.pathname.replace(/\/+$/, "").endsWith(bucketSuffix)) {
+      normalizedEndpoint = normalizedEndpoint.slice(0, -bucketSuffix.length);
+    }
+    this.endpoint = normalizedEndpoint;
     this.accessKeyId = (process.env.S3_ACCESS_KEY_ID || "").trim();
     this.secretAccessKey = (process.env.S3_SECRET_ACCESS_KEY || "").trim();
 
@@ -131,6 +137,22 @@ export class S3PrivateStorageAdapter implements PrivateStorageAdapter {
         "[Storage Configuration Error] S3PrivateStorageAdapter requires S3_BUCKET_NAME, S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY."
       );
     }
+  }
+
+  private async formatS3HttpError(operation: string, res: globalThis.Response): Promise<string> {
+    let detail = "";
+    try {
+      const body = await res.text();
+      const codeMatch = body.match(/<Code>([^<]+)<\/Code>/i);
+      const msgMatch = body.match(/<Message>([^<]+)<\/Message>/i);
+      if (codeMatch || msgMatch) {
+        const parts = [codeMatch?.[1]?.trim(), msgMatch?.[1]?.trim()].filter(Boolean);
+        if (parts.length > 0) detail = ` (${parts.join(": ")})`;
+      }
+    } catch {
+      // ignore body read error
+    }
+    return `Cloud storage ${operation} failed: HTTP ${res.status}${detail}`;
   }
 
   getProviderName(): string {
@@ -147,7 +169,12 @@ export class S3PrivateStorageAdapter implements PrivateStorageAdapter {
     payloadBuffer?: Buffer,
     contentType?: string
   ): { url: string; headers: Record<string, string> } {
-    const rawUrl = `${this.endpoint.replace(/\/+$/, "")}/${this.bucket}/${storageKey}`;
+    const baseEndpoint = this.endpoint.replace(/\/+$/, "");
+    const endpointHost = new URL(baseEndpoint).hostname.toLowerCase();
+    const isVirtualHosted = endpointHost.startsWith(`${this.bucket.toLowerCase()}.`);
+    const rawUrl = isVirtualHosted
+      ? `${baseEndpoint}/${storageKey}`
+      : `${baseEndpoint}/${this.bucket}/${storageKey}`;
     const parsedUrl = new URL(rawUrl);
 
     const date = new Date();
@@ -165,7 +192,6 @@ export class S3PrivateStorageAdapter implements PrivateStorageAdapter {
     };
 
     if (method === "PUT") {
-      headers["content-length"] = String(payloadBuffer ? payloadBuffer.length : 0);
       headers["content-type"] = contentType || "application/octet-stream";
     }
 
@@ -216,7 +242,7 @@ export class S3PrivateStorageAdapter implements PrivateStorageAdapter {
     });
 
     if (!res.ok) {
-      throw new Error(`Cloud storage upload failed: HTTP ${res.status}`);
+      throw new Error(await this.formatS3HttpError("upload", res));
     }
 
     return {
@@ -242,7 +268,7 @@ export class S3PrivateStorageAdapter implements PrivateStorageAdapter {
     });
 
     if (!res.ok) {
-      throw new Error(`Cloud storage upload failed: HTTP ${res.status}`);
+      throw new Error(await this.formatS3HttpError("upload", res));
     }
 
     return {
@@ -260,7 +286,7 @@ export class S3PrivateStorageAdapter implements PrivateStorageAdapter {
       if (res.status === 404) {
         throw new Error("Storage object not found.");
       }
-      throw new Error(`Cloud storage read failed: HTTP ${res.status}`);
+      throw new Error(await this.formatS3HttpError("read", res));
     }
 
     const arrayBuf = await res.arrayBuffer();
@@ -272,7 +298,7 @@ export class S3PrivateStorageAdapter implements PrivateStorageAdapter {
     const res = await fetch(url, { method: "DELETE", headers });
 
     if (!res.ok && res.status !== 404) {
-      throw new Error(`Cloud storage deletion failed: HTTP ${res.status}`);
+      throw new Error(await this.formatS3HttpError("deletion", res));
     }
   }
 
