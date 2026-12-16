@@ -15,6 +15,7 @@ import { escrowRouter } from "./modules/escrow/escrow.routes.js";
 import { escrowDeliveriesRouter } from "./modules/escrow/escrowDeliveries.routes.js";
 import { disputesRouter } from "./modules/disputes/disputes.routes.js";
 import { supportRouter } from "./modules/support/support.routes.js";
+import { helpRouter } from "./modules/help/help.routes.js";
 import { uploadRouter } from "./shared/upload/upload.routes.js";
 import { getJwtSecret } from "./middleware/auth.js";
 import type { RowDataPacket } from "mysql2/promise";
@@ -180,6 +181,10 @@ export function createApp(frontendOrigin?: string) {
   // User-to-admin support conversations
   app.use("/support", supportRouter);
   app.use("/api/support", supportRouter);
+
+  // Public Customer Help Center (published categories and guides only)
+  app.use("/help", helpRouter);
+  app.use("/api/help", helpRouter);
 
   // Mount Upload route for file uploads (screenshots, voice, images)
   app.use("/upload", uploadRouter);
