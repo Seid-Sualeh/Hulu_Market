@@ -20,6 +20,8 @@ export interface HelpGuideSummary {
   categoryName: string;
   platform?: string;
   lastUpdated: string;
+  lastVerified?: string;
+  status?: HelpStatus;
   popular?: boolean;
 }
 
@@ -46,14 +48,24 @@ export interface HelpTroubleshootingItem {
   solution: string;
 }
 
+export interface HelpFaqItem {
+  question: string;
+  answer: string;
+}
+
 export interface HelpGuide extends HelpGuideSummary {
   overview: string;
   beforeYouStart: string[];
   steps: HelpStep[];
+  secondaryStepsTitle?: string;
+  secondarySteps?: HelpStep[];
   images: HelpImage[];
   warnings: string[];
   buyerVerification?: string[];
+  sellerResponsibilities?: string[];
   troubleshooting: HelpTroubleshootingItem[];
+  faqs?: HelpFaqItem[];
   officialLinks: HelpReferenceLink[];
+  needsAdminReview?: string[];
   keywords: string[];
 }

@@ -14,12 +14,15 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { fetchBackend } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import HelpCategoryIcon from "@/features/help/HelpIcon";
 import HelpSearchBar from "@/features/help/HelpSearchBar";
 import HelpSupportCta from "@/features/help/HelpSupportCta";
 import type { HelpCategory, HelpGuideSummary } from "@/features/help/types";
 
 export default function HelpCenterPage() {
+  const { user, mounted } = useAuth();
+  const isAdmin = mounted && user?.role === "admin";
   const [categories, setCategories] = useState<HelpCategory[]>([]);
   const [popularGuides, setPopularGuides] = useState<HelpGuideSummary[]>([]);
   const [recentGuides, setRecentGuides] = useState<HelpGuideSummary[]>([]);
@@ -32,12 +35,14 @@ export default function HelpCenterPage() {
   const [searching, setSearching] = useState(false);
 
   useEffect(() => {
+    if (!mounted) return;
     let active = true;
     const loadOverview = async () => {
       setLoading(true);
       setError(null);
       try {
-        const res = await fetchBackend("help/overview");
+        const endpoint = isAdmin ? "help/admin/overview" : "help/overview";
+        const res = await fetchBackend(endpoint);
         const data = await res.json();
         if (!res.ok || !data.success) {
           throw new Error(data.error || "Unable to load Help Center content.");
@@ -57,7 +62,7 @@ export default function HelpCenterPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [mounted, isAdmin]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -78,7 +83,8 @@ export default function HelpCenterPage() {
       setSearching(true);
       try {
         const params = new URLSearchParams({ q: debouncedQuery });
-        const res = await fetchBackend(`help/guides?${params.toString()}`);
+        const endpoint = isAdmin ? `help/admin/guides?${params.toString()}` : `help/guides?${params.toString()}`;
+        const res = await fetchBackend(endpoint);
         const data = await res.json();
         if (!active) return;
         if (res.ok && data.success && Array.isArray(data.guides)) {
@@ -96,7 +102,7 @@ export default function HelpCenterPage() {
     return () => {
       active = false;
     };
-  }, [debouncedQuery]);
+  }, [debouncedQuery, isAdmin]);
 
   const isSearching = debouncedQuery.length > 0;
 
@@ -207,6 +213,17 @@ export default function HelpCenterPage() {
                       {guide.platform && (
                         <span className="rounded-full bg-white/[0.05] px-2.5 py-0.5 text-[10px] font-semibold text-slate-300">
                           {guide.platform}
+                        </span>
+                      )}
+                      {isAdmin && guide.status && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            guide.status === "draft"
+                              ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                              : "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                          }`}
+                        >
+                          {guide.status}
                         </span>
                       )}
                     </div>

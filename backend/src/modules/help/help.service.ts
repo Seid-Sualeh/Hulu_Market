@@ -14,8 +14,8 @@ export function isValidHelpSlug(slug: string): boolean {
   return typeof slug === "string" && slug.length > 0 && slug.length <= 120 && SLUG_REGEX.test(slug);
 }
 
-function sanitizeGuideForPublic(guide: HelpGuide): HelpGuide {
-  return {
+function sanitizeGuide(guide: HelpGuide, includeAdminFields = false): HelpGuide {
+  const sanitized: HelpGuide = {
     ...guide,
     title: sanitizeHelpText(guide.title),
     shortDescription: sanitizeHelpText(guide.shortDescription),
@@ -24,6 +24,15 @@ function sanitizeGuideForPublic(guide: HelpGuide): HelpGuide {
     overview: sanitizeHelpText(guide.overview),
     beforeYouStart: guide.beforeYouStart.map(sanitizeHelpText),
     steps: guide.steps.map((s) => ({
+      stepNumber: s.stepNumber,
+      title: sanitizeHelpText(s.title),
+      description: sanitizeHelpText(s.description),
+      tip: s.tip ? sanitizeHelpText(s.tip) : undefined,
+    })),
+    secondaryStepsTitle: guide.secondaryStepsTitle
+      ? sanitizeHelpText(guide.secondaryStepsTitle)
+      : undefined,
+    secondarySteps: guide.secondarySteps?.map((s) => ({
       stepNumber: s.stepNumber,
       title: sanitizeHelpText(s.title),
       description: sanitizeHelpText(s.description),
@@ -38,9 +47,14 @@ function sanitizeGuideForPublic(guide: HelpGuide): HelpGuide {
       })),
     warnings: guide.warnings.map(sanitizeHelpText),
     buyerVerification: guide.buyerVerification?.map(sanitizeHelpText),
+    sellerResponsibilities: guide.sellerResponsibilities?.map(sanitizeHelpText),
     troubleshooting: guide.troubleshooting.map((t) => ({
       problem: sanitizeHelpText(t.problem),
       solution: sanitizeHelpText(t.solution),
+    })),
+    faqs: guide.faqs?.map((f) => ({
+      question: sanitizeHelpText(f.question),
+      answer: sanitizeHelpText(f.answer),
     })),
     officialLinks: guide.officialLinks
       .filter((l) => isSafeExternalUrl(l.url))
@@ -50,10 +64,18 @@ function sanitizeGuideForPublic(guide: HelpGuide): HelpGuide {
       })),
     keywords: guide.keywords.map(sanitizeHelpText),
   };
+
+  if (!includeAdminFields) {
+    delete sanitized.needsAdminReview;
+  } else if (guide.needsAdminReview) {
+    sanitized.needsAdminReview = guide.needsAdminReview.map(sanitizeHelpText);
+  }
+
+  return sanitized;
 }
 
-function toSummary(guide: HelpGuide): HelpGuideSummary {
-  return {
+function toSummary(guide: HelpGuide, includeStatus = false): HelpGuideSummary {
+  const summary: HelpGuideSummary = {
     id: guide.id,
     title: sanitizeHelpText(guide.title),
     slug: guide.slug,
@@ -62,8 +84,13 @@ function toSummary(guide: HelpGuide): HelpGuideSummary {
     categoryName: sanitizeHelpText(guide.categoryName),
     platform: guide.platform ? sanitizeHelpText(guide.platform) : undefined,
     lastUpdated: guide.lastUpdated,
+    lastVerified: guide.lastVerified,
     popular: Boolean(guide.popular),
   };
+  if (includeStatus) {
+    summary.status = guide.status;
+  }
+  return summary;
 }
 
 function getPublishedGuidesRaw(): HelpGuide[] {
@@ -75,28 +102,32 @@ function getPublishedGuidesRaw(): HelpGuide[] {
   );
 }
 
-export function listPublishedCategories(): Array<HelpCategory & { guideCount: number }> {
-  const publishedGuides = getPublishedGuidesRaw();
+export function listPublishedCategories(
+  includeDraftCounts = false
+): Array<HelpCategory & { guideCount: number }> {
+  const sourceGuides = includeDraftCounts ? HELP_GUIDES : getPublishedGuidesRaw();
   return HELP_CATEGORIES.filter((c) => c.status === "published")
     .sort((a, b) => a.order - b.order)
     .map((cat) => ({
       ...cat,
       title: sanitizeHelpText(cat.title),
       description: sanitizeHelpText(cat.description),
-      guideCount: publishedGuides.filter((g) => g.categorySlug === cat.slug).length,
+      guideCount: sourceGuides.filter((g) => g.categorySlug === cat.slug).length,
     }));
 }
 
 export function getPublishedCategoryWithGuides(
-  slug: string
+  slug: string,
+  includeDraftsForAdmin = false
 ): { category: HelpCategory & { guideCount: number }; guides: HelpGuideSummary[] } | null {
   if (!isValidHelpSlug(slug)) return null;
   const cat = HELP_CATEGORIES.find((c) => c.slug === slug && c.status === "published");
   if (!cat) return null;
 
-  const guides = getPublishedGuidesRaw()
+  const poolGuides = includeDraftsForAdmin ? HELP_GUIDES : getPublishedGuidesRaw();
+  const guides = poolGuides
     .filter((g) => g.categorySlug === cat.slug)
-    .map(toSummary);
+    .map((g) => toSummary(g, includeDraftsForAdmin));
 
   return {
     category: {
@@ -109,52 +140,60 @@ export function getPublishedCategoryWithGuides(
   };
 }
 
-export function getHelpOverview(): {
+export function getHelpOverview(includeDraftsForAdmin = false): {
   categories: Array<HelpCategory & { guideCount: number }>;
   popularGuides: HelpGuideSummary[];
   recentGuides: HelpGuideSummary[];
 } {
-  const categories = listPublishedCategories();
-  const published = getPublishedGuidesRaw();
+  const categories = listPublishedCategories(includeDraftsForAdmin);
+  const poolGuides = includeDraftsForAdmin ? HELP_GUIDES : getPublishedGuidesRaw();
 
-  const popularGuides = published.filter((g) => g.popular).slice(0, 6).map(toSummary);
-  const recentGuides = [...published]
+  const popularGuides = poolGuides
+    .filter((g) => g.popular)
+    .slice(0, 6)
+    .map((g) => toSummary(g, includeDraftsForAdmin));
+  const recentGuides = [...poolGuides]
     .sort((a, b) => b.lastUpdated.localeCompare(a.lastUpdated))
     .slice(0, 6)
-    .map(toSummary);
+    .map((g) => toSummary(g, includeDraftsForAdmin));
 
   return { categories, popularGuides, recentGuides };
 }
 
 export function getPublishedGuideBySlug(
-  slug: string
+  slug: string,
+  includeDraftsForAdmin = false
 ): { guide: HelpGuide; relatedGuides: HelpGuideSummary[] } | null {
   if (!isValidHelpSlug(slug)) return null;
-  const published = getPublishedGuidesRaw();
-  const found = published.find((g) => g.slug === slug);
+  const poolGuides = includeDraftsForAdmin ? HELP_GUIDES : getPublishedGuidesRaw();
+  const found = poolGuides.find((g) => g.slug === slug);
   if (!found) return null;
 
-  const relatedGuides = published
+  const relatedGuides = poolGuides
     .filter((g) => g.categorySlug === found.categorySlug && g.slug !== found.slug)
     .slice(0, 4)
-    .map(toSummary);
+    .map((g) => toSummary(g, includeDraftsForAdmin));
 
   return {
-    guide: sanitizeGuideForPublic(found),
+    guide: sanitizeGuide(found, includeDraftsForAdmin),
     relatedGuides,
   };
 }
 
-export function searchPublishedGuides(rawQuery: string, categorySlug?: string): HelpGuideSummary[] {
+export function searchPublishedGuides(
+  rawQuery: string,
+  categorySlug?: string,
+  includeDraftsForAdmin = false
+): HelpGuideSummary[] {
   const cleanQuery = sanitizeHelpText(rawQuery).slice(0, 100).toLowerCase();
-  let guides = getPublishedGuidesRaw();
+  let guides = includeDraftsForAdmin ? HELP_GUIDES : getPublishedGuidesRaw();
 
   if (categorySlug && isValidHelpSlug(categorySlug)) {
     guides = guides.filter((g) => g.categorySlug === categorySlug);
   }
 
   if (!cleanQuery) {
-    return guides.map(toSummary);
+    return guides.map((g) => toSummary(g, includeDraftsForAdmin));
   }
 
   const terms = cleanQuery.split(/\s+/).filter(Boolean);
@@ -171,5 +210,5 @@ export function searchPublishedGuides(rawQuery: string, categorySlug?: string): 
         .toLowerCase();
       return terms.every((term) => haystack.includes(term));
     })
-    .map(toSummary);
+    .map((g) => toSummary(g, includeDraftsForAdmin));
 }

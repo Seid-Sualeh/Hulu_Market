@@ -72,8 +72,8 @@ async function run() {
 
     // 3. Draft Telegram guide must NOT appear in overview, category, search, or direct fetch
     assert(
-      !ovJson.popularGuides.some((g) => g.slug === "how-to-transfer-telegram-channel-ownership") &&
-        !ovJson.recentGuides.some((g) => g.slug === "how-to-transfer-telegram-channel-ownership"),
+      !ovJson.popularGuides.some((g) => g.slug === "telegram-channel-and-group-ownership-transfer") &&
+        !ovJson.recentGuides.some((g) => g.slug === "telegram-channel-and-group-ownership-transfer"),
       "Draft Telegram guide is excluded from overview popular/recent lists"
     );
 
@@ -89,7 +89,7 @@ async function run() {
       "Draft Telegram guide is excluded from its category listing (count = 0)"
     );
 
-    const draftDirectRes = await fetch(`${baseUrl}/api/help/guides/how-to-transfer-telegram-channel-ownership`);
+    const draftDirectRes = await fetch(`${baseUrl}/api/help/guides/telegram-channel-and-group-ownership-transfer`);
     assert(draftDirectRes.status === 404, "Direct access to draft Telegram guide returns 404 Not Found");
 
     const draftSearchRes = await fetch(`${baseUrl}/api/help/guides?q=Telegram`);
@@ -99,7 +99,7 @@ async function run() {
     };
     assert(
       draftSearchRes.status === 200 &&
-        !draftSearchJson.guides.some((g) => g.slug === "how-to-transfer-telegram-channel-ownership"),
+        !draftSearchJson.guides.some((g) => g.slug === "telegram-channel-and-group-ownership-transfer"),
       "Search for 'Telegram' does not expose draft Telegram guide"
     );
 

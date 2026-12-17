@@ -23,6 +23,11 @@ export interface HelpTroubleshootingItem {
   solution: string;
 }
 
+export interface HelpFaqItem {
+  question: string;
+  answer: string;
+}
+
 export interface HelpCategory {
   id: string;
   title: string;
@@ -44,12 +49,18 @@ export interface HelpGuide {
   overview: string;
   beforeYouStart: string[];
   steps: HelpStep[];
+  secondaryStepsTitle?: string;
+  secondarySteps?: HelpStep[];
   images: HelpImage[];
   warnings: string[];
   buyerVerification?: string[];
+  sellerResponsibilities?: string[];
   troubleshooting: HelpTroubleshootingItem[];
+  faqs?: HelpFaqItem[];
   officialLinks: HelpReferenceLink[];
   lastUpdated: string;
+  lastVerified?: string;
+  needsAdminReview?: string[];
   status: HelpStatus;
   keywords: string[];
   popular?: boolean;
@@ -64,6 +75,8 @@ export interface HelpGuideSummary {
   categoryName: string;
   platform?: string;
   lastUpdated: string;
+  lastVerified?: string;
+  status?: HelpStatus;
   popular?: boolean;
 }
 

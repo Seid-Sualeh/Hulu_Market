@@ -17,6 +17,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { fetchBackend } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import HelpBreadcrumbs from "@/features/help/HelpBreadcrumbs";
 import HelpSupportCta from "@/features/help/HelpSupportCta";
 import type { HelpGuide, HelpGuideSummary } from "@/features/help/types";
@@ -24,6 +25,8 @@ import type { HelpGuide, HelpGuideSummary } from "@/features/help/types";
 export default function HelpGuidePage() {
   const params = useParams();
   const slug = typeof params?.slug === "string" ? params.slug : "";
+  const { user, mounted } = useAuth();
+  const isAdmin = mounted && user?.role === "admin";
 
   const [guide, setGuide] = useState<HelpGuide | null>(null);
   const [relatedGuides, setRelatedGuides] = useState<HelpGuideSummary[]>([]);
@@ -31,14 +34,17 @@ export default function HelpGuidePage() {
   const [notFound, setNotFound] = useState(false);
 
   useEffect(() => {
-    if (!slug) return;
+    if (!slug || !mounted) return;
     let active = true;
 
     const loadGuide = async () => {
       setLoading(true);
       setNotFound(false);
       try {
-        const res = await fetchBackend(`help/guides/${encodeURIComponent(slug)}`);
+        const endpoint = isAdmin
+          ? `help/admin/guides/${encodeURIComponent(slug)}`
+          : `help/guides/${encodeURIComponent(slug)}`;
+        const res = await fetchBackend(endpoint);
         if (res.status === 400 || res.status === 404) {
           if (active) setNotFound(true);
           return;
@@ -62,7 +68,7 @@ export default function HelpGuidePage() {
     return () => {
       active = false;
     };
-  }, [slug]);
+  }, [slug, mounted, isAdmin]);
 
   return (
     <div className="mx-auto max-w-4xl px-2 py-4 sm:px-4 lg:px-6 space-y-8">
@@ -113,9 +119,23 @@ export default function HelpGuidePage() {
                   {guide.platform}
                 </span>
               )}
+              {isAdmin && guide.status && (
+                <span
+                  className={`rounded-full px-3 py-1 text-[11px] font-bold uppercase ${
+                    guide.status === "draft"
+                      ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                      : "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                  }`}
+                >
+                  {guide.status}
+                </span>
+              )}
               <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-400 ml-auto">
                 <Calendar className="size-3.5" aria-hidden="true" />
-                <span>Last updated: {guide.lastUpdated}</span>
+                <span>
+                  Last updated: {guide.lastUpdated}
+                  {guide.lastVerified ? ` • Verified: ${guide.lastVerified}` : ""}
+                </span>
               </span>
             </div>
 
@@ -124,6 +144,21 @@ export default function HelpGuidePage() {
             </h1>
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed">{guide.overview}</p>
           </header>
+
+          {/* Admin-only Review Notes */}
+          {isAdmin && guide.needsAdminReview && guide.needsAdminReview.length > 0 && (
+            <section
+              aria-label="Admin verification notes"
+              className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5 space-y-2"
+            >
+              <h2 className="text-sm font-bold text-amber-300">Admin Review Checklist (Hidden from Public)</h2>
+              <ul className="list-disc pl-5 space-y-1 text-xs text-amber-100">
+                {guide.needsAdminReview.map((note, idx) => (
+                  <li key={idx}>{note}</li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {/* Before You Start */}
           {guide.beforeYouStart.length > 0 && (
@@ -176,6 +211,32 @@ export default function HelpGuidePage() {
             </section>
           )}
 
+          {/* Secondary Steps (e.g., Group Ownership Transfer) */}
+          {guide.secondarySteps && guide.secondarySteps.length > 0 && (
+            <section aria-labelledby="secondary-steps-heading" className="space-y-4">
+              <h2 id="secondary-steps-heading" className="text-lg font-bold text-white">
+                {guide.secondaryStepsTitle || "Additional Procedure"}
+              </h2>
+              <ol className="space-y-4">
+                {guide.secondarySteps.map((step) => (
+                  <li
+                    key={step.stepNumber}
+                    className="rounded-2xl border border-white/[0.08] bg-[#101520] p-5 flex items-start gap-4"
+                  >
+                    <div className="grid size-8 shrink-0 place-items-center rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/15 text-xs font-extrabold text-[#D4AF37]">
+                      {step.stepNumber}
+                    </div>
+                    <div className="space-y-1.5">
+                      <h3 className="text-sm sm:text-base font-bold text-white">{step.title}</h3>
+                      <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{step.description}</p>
+                      {step.tip && <p className="text-xs text-[#D4AF37] pt-1">Tip: {step.tip}</p>}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+
           {/* Optional Images & Captions */}
           {guide.images.length > 0 && (
             <section aria-label="Visual walkthrough" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -204,6 +265,26 @@ export default function HelpGuidePage() {
                 {guide.buyerVerification.map((item, i) => (
                   <li key={i} className="flex items-start gap-2.5">
                     <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-teal-400" aria-hidden="true" />
+                    <span className="leading-relaxed">{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {/* Seller Responsibilities */}
+          {guide.sellerResponsibilities && guide.sellerResponsibilities.length > 0 && (
+            <section
+              aria-labelledby="seller-resp-heading"
+              className="rounded-2xl border border-[#D4AF37]/25 bg-[#D4AF37]/5 p-6 space-y-3"
+            >
+              <h2 id="seller-resp-heading" className="text-lg font-bold text-white">
+                Seller Responsibilities
+              </h2>
+              <ul className="space-y-2 text-xs sm:text-sm text-slate-300">
+                {guide.sellerResponsibilities.map((item, i) => (
+                  <li key={i} className="flex items-start gap-2.5">
+                    <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-[#D4AF37]" aria-hidden="true" />
                     <span className="leading-relaxed">{item}</span>
                   </li>
                 ))}
@@ -251,6 +332,26 @@ export default function HelpGuidePage() {
                   <div key={i} className="rounded-xl border border-white/[0.06] bg-[#0b0f17] p-4 space-y-1">
                     <h3 className="text-xs sm:text-sm font-bold text-white">{item.problem}</h3>
                     <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">{item.solution}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Frequently Asked Questions */}
+          {guide.faqs && guide.faqs.length > 0 && (
+            <section
+              aria-labelledby="faqs-heading"
+              className="rounded-2xl border border-white/[0.08] bg-[#101520] p-6 space-y-4"
+            >
+              <h2 id="faqs-heading" className="text-lg font-bold text-white">
+                Frequently Asked Questions
+              </h2>
+              <div className="space-y-3">
+                {guide.faqs.map((faq, i) => (
+                  <div key={i} className="rounded-xl border border-white/[0.06] bg-[#0b0f17] p-4 space-y-1">
+                    <h3 className="text-xs sm:text-sm font-bold text-white">{faq.question}</h3>
+                    <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">{faq.answer}</p>
                   </div>
                 ))}
               </div>

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, FileText, HelpCircle, Loader2 } from "lucide-react";
 import { fetchBackend } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import HelpBreadcrumbs from "@/features/help/HelpBreadcrumbs";
 import HelpCategoryIcon from "@/features/help/HelpIcon";
 import HelpSupportCta from "@/features/help/HelpSupportCta";
@@ -13,6 +14,8 @@ import type { HelpCategory, HelpGuideSummary } from "@/features/help/types";
 export default function HelpCategoryPage() {
   const params = useParams();
   const slug = typeof params?.slug === "string" ? params.slug : "";
+  const { user, mounted } = useAuth();
+  const isAdmin = mounted && user?.role === "admin";
 
   const [category, setCategory] = useState<HelpCategory | null>(null);
   const [guides, setGuides] = useState<HelpGuideSummary[]>([]);
@@ -20,14 +23,17 @@ export default function HelpCategoryPage() {
   const [notFound, setNotFound] = useState(false);
 
   useEffect(() => {
-    if (!slug) return;
+    if (!slug || !mounted) return;
     let active = true;
 
     const loadCategory = async () => {
       setLoading(true);
       setNotFound(false);
       try {
-        const res = await fetchBackend(`help/categories/${encodeURIComponent(slug)}`);
+        const endpoint = isAdmin
+          ? `help/admin/categories/${encodeURIComponent(slug)}`
+          : `help/categories/${encodeURIComponent(slug)}`;
+        const res = await fetchBackend(endpoint);
         if (res.status === 400 || res.status === 404) {
           if (active) setNotFound(true);
           return;
@@ -51,7 +57,7 @@ export default function HelpCategoryPage() {
     return () => {
       active = false;
     };
-  }, [slug]);
+  }, [slug, mounted, isAdmin]);
 
   return (
     <div className="mx-auto max-w-5xl px-2 py-4 sm:px-4 lg:px-6 space-y-8">
@@ -123,6 +129,17 @@ export default function HelpCategoryPage() {
                       {guide.platform && (
                         <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[10px] font-semibold text-slate-300">
                           {guide.platform}
+                        </span>
+                      )}
+                      {isAdmin && guide.status && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            guide.status === "draft"
+                              ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                              : "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                          }`}
+                        >
+                          {guide.status}
                         </span>
                       )}
                       <span className="text-[11px] text-slate-500">Updated {guide.lastUpdated}</span>
