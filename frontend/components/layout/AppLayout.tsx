@@ -5,6 +5,7 @@ import { useAuth } from "@/lib/auth";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
 import MobileSidebar from "./MobileSidebar";
+import SupportAssistantWidget from "@/features/ai/SupportAssistantWidget";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "";
@@ -39,6 +40,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         </main>
       </div>
       <MobileSidebar />
+      <SupportAssistantWidget />
     </div>
   );
 }

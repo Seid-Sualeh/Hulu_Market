@@ -16,6 +16,7 @@ import { escrowDeliveriesRouter } from "./modules/escrow/escrowDeliveries.routes
 import { disputesRouter } from "./modules/disputes/disputes.routes.js";
 import { supportRouter } from "./modules/support/support.routes.js";
 import { helpRouter } from "./modules/help/help.routes.js";
+import { aiRouter } from "./modules/ai/ai.routes.js";
 import { uploadRouter } from "./shared/upload/upload.routes.js";
 import { getJwtSecret } from "./middleware/auth.js";
 import type { RowDataPacket } from "mysql2/promise";
@@ -185,6 +186,10 @@ export function createApp(frontendOrigin?: string) {
   // Public Customer Help Center (published categories and guides only)
   app.use("/help", helpRouter);
   app.use("/api/help", helpRouter);
+
+  // Dual AI Customer Support Assistant (Addis AI Primary + Gemini Fallback)
+  app.use("/ai", aiRouter);
+  app.use("/api/ai", aiRouter);
 
   // Mount Upload route for file uploads (screenshots, voice, images)
   app.use("/upload", uploadRouter);
