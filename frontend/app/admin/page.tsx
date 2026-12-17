@@ -46,6 +46,7 @@ import { useAuth } from "@/lib/auth";
 import { fetchBackend, resolveImageUrl } from "@/lib/api";
 import ConfirmModal, { type ConfirmModalVariant } from "@/components/ui/ConfirmModal";
 import ToastBanner, { useToast } from "@/components/ui/ToastBanner";
+import AdminHelpCenterPanel from "@/features/help/AdminHelpCenterPanel";
 
 function formatUploadUrl(url?: string | null): string {
   return resolveImageUrl(url);
@@ -64,7 +65,7 @@ function formatRelativeTime(value?: string | null): string {
   return `${Math.floor(elapsedHours / 24)}d ago`;
 }
 
-type AdminTab = "overview" | "approvals" | "inbox" | "disputes" | "users" | "channels" | "transactions";
+type AdminTab = "overview" | "approvals" | "inbox" | "disputes" | "users" | "channels" | "transactions" | "help";
 
 interface AdminStats {
   totalUsers: number;
@@ -1147,6 +1148,7 @@ export default function AdminDashboardPage() {
           { id: "users", label: "Users", icon: Users, badge: null },
           { id: "channels", label: "Channels", icon: Layers, badge: null },
           { id: "transactions", label: "Transactions", icon: Wallet, badge: (pendingDeposits.length + pendingWithdrawals.length) || null },
+          { id: "help", label: "Help Center", icon: BookOpen, badge: null },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -2692,6 +2694,9 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       )}
+
+      {/* TAB 7: HELP CENTER MANAGEMENT (Phase 3) */}
+      {activeTab === "help" && <AdminHelpCenterPanel />}
 
       {/* Modal: Publish Channel */}
       {newChannelModal && (

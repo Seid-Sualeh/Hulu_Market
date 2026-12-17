@@ -1,4 +1,13 @@
-export type HelpStatus = "published" | "draft";
+export type HelpCategoryStatus = "published" | "inactive";
+
+export type HelpGuideStatus =
+  | "draft"
+  | "pending_review"
+  | "published"
+  | "unpublished"
+  | "archived";
+
+export type HelpStatus = HelpGuideStatus;
 
 export interface HelpStep {
   stepNumber: number;
@@ -30,16 +39,18 @@ export interface HelpFaqItem {
 
 export interface HelpCategory {
   id: string;
+  dbId?: number;
   title: string;
   slug: string;
   description: string;
   icon: string;
-  status: HelpStatus;
+  status: HelpCategoryStatus;
   order: number;
 }
 
 export interface HelpGuide {
   id: string;
+  dbId?: number;
   title: string;
   slug: string;
   shortDescription: string;
@@ -61,13 +72,18 @@ export interface HelpGuide {
   lastUpdated: string;
   lastVerified?: string;
   needsAdminReview?: string[];
-  status: HelpStatus;
+  status: HelpGuideStatus;
   keywords: string[];
   popular?: boolean;
+  createdBy?: number | null;
+  updatedBy?: number | null;
+  publishedBy?: number | null;
+  publishedAt?: string | null;
 }
 
 export interface HelpGuideSummary {
   id: string;
+  dbId?: number;
   title: string;
   slug: string;
   shortDescription: string;
@@ -76,8 +92,22 @@ export interface HelpGuideSummary {
   platform?: string;
   lastUpdated: string;
   lastVerified?: string;
-  status?: HelpStatus;
+  status?: HelpGuideStatus;
   popular?: boolean;
+}
+
+export interface HelpAuditLog {
+  id: number;
+  guideId: number | null;
+  categoryId: number | null;
+  actorId: number;
+  actorName?: string;
+  actorEmail?: string;
+  action: string;
+  fromStatus: string | null;
+  toStatus: string | null;
+  note: string | null;
+  createdAt: string;
 }
 
 /**

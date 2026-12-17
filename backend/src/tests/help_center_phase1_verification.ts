@@ -1,5 +1,6 @@
 import http from "http";
 import { createApp } from "../app.js";
+import { initDatabase, pool } from "../config/db.js";
 import {
   isSafeExternalUrl,
   isSafeHelpImageUrl,
@@ -32,6 +33,7 @@ async function run() {
   assert(!isSafeHelpImageUrl("../../etc/passwd"), "isSafeHelpImageUrl blocks path traversal");
   assert(isSafeHelpImageUrl("/uploads/public/guide.png"), "isSafeHelpImageUrl allows public relative paths");
 
+  await initDatabase();
   const app = createApp();
   const server = http.createServer(app);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
@@ -145,6 +147,7 @@ async function run() {
     assert(badGuideSlug.status === 400 || badGuideSlug.status === 404, "Traversal/invalid guide slug rejected");
   } finally {
     server.close();
+    await pool.end();
   }
 
   console.log(`\n=== HELP CENTER PHASE 1 VERIFICATION: ${passed} passed, ${failed} failed ===`);

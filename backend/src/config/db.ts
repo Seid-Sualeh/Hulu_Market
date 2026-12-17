@@ -654,6 +654,80 @@ export async function initDatabase(): Promise<boolean> {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
+    // 17. Help Center Categories (Phase 3)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS help_categories (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        title VARCHAR(150) NOT NULL,
+        slug VARCHAR(120) NOT NULL,
+        description TEXT NOT NULL,
+        icon VARCHAR(60) NOT NULL DEFAULT 'HelpCircle',
+        status ENUM('published', 'inactive') NOT NULL DEFAULT 'published',
+        sort_order INT NOT NULL DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_help_cat_slug (slug),
+        INDEX idx_help_cat_status_order (status, sort_order)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 18. Help Center Guides (Phase 3)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS help_guides (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        title VARCHAR(200) NOT NULL,
+        slug VARCHAR(120) NOT NULL,
+        short_description TEXT NOT NULL,
+        category_slug VARCHAR(120) NOT NULL,
+        platform VARCHAR(60) NULL,
+        overview TEXT NOT NULL,
+        before_you_start_json LONGTEXT NOT NULL,
+        steps_json LONGTEXT NOT NULL,
+        secondary_steps_title VARCHAR(200) NULL,
+        secondary_steps_json LONGTEXT NULL,
+        images_json LONGTEXT NOT NULL,
+        warnings_json LONGTEXT NOT NULL,
+        buyer_verification_json LONGTEXT NULL,
+        seller_responsibilities_json LONGTEXT NULL,
+        troubleshooting_json LONGTEXT NOT NULL,
+        faqs_json LONGTEXT NULL,
+        official_links_json LONGTEXT NOT NULL,
+        keywords_json LONGTEXT NOT NULL,
+        needs_admin_review_json LONGTEXT NULL,
+        popular BOOLEAN NOT NULL DEFAULT FALSE,
+        status ENUM('draft', 'pending_review', 'published', 'unpublished', 'archived') NOT NULL DEFAULT 'draft',
+        last_verified VARCHAR(32) NULL,
+        created_by INT NULL,
+        updated_by INT NULL,
+        published_by INT NULL,
+        published_at TIMESTAMP NULL DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_help_guide_slug (slug),
+        INDEX idx_help_guide_status (status),
+        INDEX idx_help_guide_cat (category_slug),
+        INDEX idx_help_guide_platform (platform)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 19. Help Center Audit Logs (Phase 3)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS help_guide_audit_logs (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        guide_id INT NULL,
+        category_id INT NULL,
+        actor_id INT NOT NULL,
+        action VARCHAR(60) NOT NULL,
+        from_status VARCHAR(32) NULL,
+        to_status VARCHAR(32) NULL,
+        note TEXT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_hgal_guide (guide_id),
+        INDEX idx_hgal_cat (category_id),
+        INDEX idx_hgal_created (created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
     // Migrate: add last_seen to users for online/offline indicator
     await safeAddColumn(conn, "users", "last_seen", "TIMESTAMP NULL DEFAULT NULL");
 
