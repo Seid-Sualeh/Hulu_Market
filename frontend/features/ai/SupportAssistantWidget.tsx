@@ -401,22 +401,20 @@ export default function SupportAssistantWidget() {
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Open Hulu AI Customer Support Assistant"
-          className="group fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-40 inline-flex items-center gap-2.5 rounded-full border border-[#D4AF37]/65 bg-gradient-to-r from-[#111827] via-[#172135] to-[#111827] pl-2 pr-4 py-2 text-left shadow-[0_10px_28px_-6px_rgba(212,175,55,0.45)] hover:border-[#D4AF37] hover:shadow-[0_12px_32px_-4px_rgba(212,175,55,0.6)] hover:-translate-y-0.5 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/60 transition-all duration-200"
+          className="group fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-40 flex size-20 flex-col items-center justify-center gap-0.5 rounded-full border border-[#D4AF37]/65 bg-gradient-to-br from-[#111827] via-[#172135] to-[#111827] text-center shadow-[0_10px_28px_-6px_rgba(212,175,55,0.45)] hover:border-[#D4AF37] hover:shadow-[0_12px_32px_-4px_rgba(212,175,55,0.6)] hover:-translate-y-0.5 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/60 transition-all duration-200"
         >
-          <span className="relative grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#f5d774] via-[#D4AF37] to-[#9c7814] text-[#0b0f17] shadow-inner">
-            <Sparkles className="size-4 transition-transform duration-200 group-hover:scale-110" />
+          <span className="relative">
+            <Sparkles className="size-5 text-[#D4AF37] transition-transform duration-200 group-hover:scale-110" />
             <span
               aria-hidden="true"
-              className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-emerald-400 ring-2 ring-[#111827]"
+              className="absolute -top-1 -right-1 size-2 rounded-full bg-emerald-400 ring-2 ring-[#172135]"
             />
           </span>
-          <span className="flex flex-col leading-tight">
-            <span className="text-xs sm:text-sm font-bold tracking-wide text-white flex items-center gap-1">
-              Hulu <span className="text-[#D4AF37]">AI</span>
-            </span>
-            <span className="text-[10px] font-medium text-slate-300">
-              Ask Support
-            </span>
+          <span className="text-[11px] font-bold leading-tight tracking-wide text-white">
+            Hulu <span className="text-[#D4AF37]">AI</span>
+          </span>
+          <span className="text-[9px] font-medium leading-tight text-slate-300">
+            Ask Support
           </span>
         </button>
       )}
