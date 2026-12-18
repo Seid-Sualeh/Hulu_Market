@@ -36,10 +36,13 @@ const MAX_MESSAGE_LENGTH = 800;
 
 const SUGGESTED_QUESTIONS: string[] = [
   "How does Hulu Market escrow protect my order?",
+"በሁሉ ማርኬት ምን ምን መሸጥ ይቻላል?",
   "How do I deposit funds and pay safely?",
+  "ብር እንዴት ወጭ ማድረግ እችላለሁ?",
   "How do I transfer a Telegram channel safely?",
   "How do digital product downloads work?",
-  "ኤስክሮ እንዴት ይሰራል?",
+  "ቴሌግራም ቻናል እንዴት መሸጥ እችላለሁ?",
+  "How do I sell a social media account safely?",
 ];
 
 export default function SupportAssistantWidget() {
@@ -315,7 +318,7 @@ export default function SupportAssistantWidget() {
               <div className="flex items-start">
                 <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-sm border border-slate-800 bg-[#151e30] px-3.5 py-2.5 text-xs text-slate-300">
                   <Loader2 className="size-3.5 animate-spin text-[#D4AF37]" />
-                  <span>Checking Help Center &amp; preparing answer…</span>
+                  <span>Hulu AI is thinking...</span>
                 </div>
               </div>
             )}
