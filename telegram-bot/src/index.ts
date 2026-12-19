@@ -36,8 +36,8 @@ async function main() {
         pollController.signal
       );
       for (const update of updates) {
-        offset = update.update_id + 1;
         await bot.handleUpdate(update);
+        offset = update.update_id + 1;
       }
     } catch (err: unknown) {
       if (!running) break;

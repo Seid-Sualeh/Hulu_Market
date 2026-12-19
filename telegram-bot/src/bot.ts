@@ -177,29 +177,29 @@ export class HuluMarketingBot {
 
     const chatId = msg.chat.id;
     const text = msg.text.trim();
-    const normalized = text.split("@")[0].toLowerCase();
+    const command = text.split(/\s+/, 1)[0].split("@")[0].toLowerCase();
 
-    if (normalized === "/start" || normalized === "start") {
+    if (command === "/start" || command === "start") {
       await this.sendWelcome(chatId);
       return;
     }
 
-    if (normalized === "/website" || text === BOT_MENU_LABELS.VISIT_WEBSITE) {
+    if (command === "/website" || text === BOT_MENU_LABELS.VISIT_WEBSITE) {
       await this.sendVisitWebsite(chatId);
       return;
     }
 
-    if (normalized === "/marketplace" || text === BOT_MENU_LABELS.EXPLORE_MARKETPLACE) {
+    if (command === "/marketplace" || text === BOT_MENU_LABELS.EXPLORE_MARKETPLACE) {
       await this.sendExploreMarketplace(chatId);
       return;
     }
 
-    if (normalized === "/about" || text === BOT_MENU_LABELS.ABOUT_HULU_MARKET) {
+    if (command === "/about" || text === BOT_MENU_LABELS.ABOUT_HULU_MARKET) {
       await this.sendAbout(chatId);
       return;
     }
 
-    if (normalized === "/help" || text === BOT_MENU_LABELS.CUSTOMER_HELP) {
+    if (command === "/help" || text === BOT_MENU_LABELS.CUSTOMER_HELP) {
       await this.sendCustomerHelp(chatId);
       return;
     }

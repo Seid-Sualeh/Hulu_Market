@@ -147,6 +147,26 @@ async function run() {
     assert.ok(String(calls[1].body.text).includes("https://hulu-market.vercel.app"));
   });
 
+  await test("/start replies on repeat launches and accepts Telegram deep-link payloads", async () => {
+    const { api, calls } = createMockApi();
+    const bot = new HuluMarketingBot(api, TEST_CONFIG);
+
+    await bot.handleUpdate({
+      update_id: 20,
+      message: { message_id: 20, chat: { id: 999, type: "private" }, text: "/start" },
+    });
+    await bot.handleUpdate({
+      update_id: 21,
+      message: { message_id: 21, chat: { id: 999, type: "private" }, text: "/start referral_code" },
+    });
+
+    assert.equal(calls.filter((call) => call.method === "sendPhoto").length, 2);
+    assert.equal(calls.filter((call) => call.method === "sendMessage").length, 2);
+    const welcome = String(calls[0].body.caption);
+    assert.match(welcome, /Everything You Need, One Marketplace/i);
+    assert.match(welcome, /electronics, vehicles, properties, and educational resources/i);
+  });
+
   await test("Menu buttons & callback queries direct users to verified URLs", async () => {
     const { api, calls } = createMockApi();
     const bot = new HuluMarketingBot(api, TEST_CONFIG);
@@ -169,6 +189,31 @@ async function run() {
     });
 
     const sentTexts = calls.filter((c) => c.method === "sendMessage").map((c) => String(c.body.text));
+    assert.ok(sentTexts[0].includes("https://hulu-market.vercel.app"));
+    assert.ok(sentTexts[1].includes("https://hulu-market.vercel.app/marketplace"));
+    assert.ok(sentTexts[2].includes("About Hulu Market"));
+    assert.ok(sentTexts[3].includes("https://hulu-market.vercel.app/help"));
+  });
+
+  await test("All existing slash commands continue to return their expected destinations", async () => {
+    const { api, calls } = createMockApi();
+    const bot = new HuluMarketingBot(api, TEST_CONFIG);
+
+    for (const [index, command] of ["/website", "/marketplace", "/about", "/help"].entries()) {
+      await bot.handleUpdate({
+        update_id: 30 + index,
+        message: {
+          message_id: 30 + index,
+          chat: { id: 100, type: "private" },
+          text: command,
+        },
+      });
+    }
+
+    const sentTexts = calls
+      .filter((call) => call.method === "sendMessage")
+      .map((call) => String(call.body.text));
+    assert.equal(sentTexts.length, 4);
     assert.ok(sentTexts[0].includes("https://hulu-market.vercel.app"));
     assert.ok(sentTexts[1].includes("https://hulu-market.vercel.app/marketplace"));
     assert.ok(sentTexts[2].includes("About Hulu Market"));

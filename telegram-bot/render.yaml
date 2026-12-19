@@ -1,0 +1,17 @@
+services:
+  - type: worker
+    name: hulu-market-telegram-bot
+    runtime: node
+    plan: starter
+    rootDir: telegram-bot
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    numInstances: 1
+    autoDeploy: true
+    envVars:
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: WEBSITE_BASE_URL
+        value: https://hulu-market.vercel.app
+      - key: TELEGRAM_MINI_APP_URL
+        value: https://telegram-mini-app-rosy-seven.vercel.app

@@ -35,19 +35,18 @@ export const BOT_DESCRIPTION =
 
 export function buildWelcomeMessage(urls: VerifiedWebsiteUrls): string {
   return [
-    `<b>✨ Welcome to ${HULU_BRAND.name}</b>`,
-    `<i>${HULU_BRAND.tagline}</i>`,
+    `<b>✨ Welcome to ${HULU_BRAND.name}!</b>`,
+    "<i>Everything You Need, One Marketplace.</i>",
     "",
-    "Hulu Market is your online marketplace for discovering quality digital products, social media channels, and trusted services — all in one place.",
+    "Discover social media channels, digital products, electronics, vehicles, properties, and educational resources.",
     "",
-    "<b>What you can do on Hulu Market:</b>",
-    "• Browse curated digital products and marketplace listings",
-    "• Explore verified social media channels and services",
-    "• Read step-by-step guides in our Customer Help Center",
+    "Explore Hulu Market and discover available marketplace listings.",
+    "",
+    "For account management and eligible transactions, visit our official website.",
     "",
     `🌐 <b>Official Website:</b> ${urls.home}`,
     "",
-    "<i>Note: This bot is an informational marketing channel. All browsing, account actions, and transactions take place securely on the official Hulu Market website. Never share passwords, OTPs, or payment details here.</i>",
+    "<i>This bot is for information and discovery only. Never share passwords, OTPs, or payment details in Telegram.</i>",
   ].join("\n");
 }
 

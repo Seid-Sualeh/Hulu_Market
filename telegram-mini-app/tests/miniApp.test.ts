@@ -8,6 +8,11 @@ import {
   buildTelegramShareUrl,
   getVerifiedLinks,
 } from "../lib/constants.ts";
+import {
+  buildWebsiteListingUrl,
+  getListingFeedConfig,
+  mapPublicListings,
+} from "../lib/listings.ts";
 import { getTelegramThemeVariables } from "../lib/telegram.ts";
 
 let passed = 0;
@@ -33,7 +38,7 @@ test("Verified website links match Phase 1 Hulu Market routes", () => {
   assert.equal(BRAND.darkBg, "#0B0F17");
 });
 
-test("Marketplace categories are informational only with no invented prices or stats", () => {
+test("Marketplace category descriptions do not invent prices or listing statistics", () => {
   assert.equal(MARKETPLACE_CATEGORIES.length, 6);
   for (const cat of MARKETPLACE_CATEGORIES) {
     assert.ok(cat.title.length > 0);
@@ -41,6 +46,86 @@ test("Marketplace categories are informational only with no invented prices or s
     assert.ok(!/\bETB\b|\$\d+|\bprice\b|\brating\b/i.test(cat.summary));
   }
   assert.equal(HOW_IT_WORKS_STEPS.length, 4);
+});
+
+test("Only active listings of the requested public feed type are exposed", () => {
+  const listings = mapPublicListings(
+    [
+      {
+        id: 21,
+        title: "Public social listing",
+        listing_type: "social-media",
+        status: "active",
+        category: "Education",
+        description: "Public description",
+        price: 250,
+        screenshot_url: "/uploads/public/cover.jpg",
+        seller_id: 7,
+        seller_username: "not-shown",
+        link_url: "https://private-listing-target.example",
+      },
+      {
+        id: 22,
+        title: "Pending listing",
+        listing_type: "social-media",
+        status: "pending",
+      },
+      {
+        id: 23,
+        title: "Wrong feed",
+        listing_type: "ebooks-digital",
+        status: "active",
+      },
+    ],
+    "social-media"
+  );
+
+  assert.deepEqual(listings, [
+    {
+      id: 21,
+      title: "Public social listing",
+      category: "Education",
+      description: "Public description",
+      price: 250,
+      status: "active",
+      imageUrl: "https://hulu-market-backend.onrender.com/uploads/public/cover.jpg",
+    },
+  ]);
+  assert.equal(
+    mapPublicListings(
+      [
+        {
+          id: 21,
+          title: "Bad image",
+          listing_type: "social-media",
+          status: "active",
+          screenshot_url: "javascript:alert(1)",
+        },
+      ],
+      "social-media"
+    )[0].imageUrl,
+    null
+  );
+});
+
+test("Supported category actions use verified website detail routes only", () => {
+  assert.equal(getListingFeedConfig("social-media")?.listingType, "social-media");
+  assert.equal(getListingFeedConfig("digital-products")?.listingType, "ebooks-digital");
+  assert.equal(getListingFeedConfig("electronics"), null);
+  assert.equal(getListingFeedConfig("vehicles"), null);
+  assert.equal(getListingFeedConfig("houses-properties"), null);
+  assert.equal(getListingFeedConfig("educational-resources"), null);
+  assert.equal(getListingFeedConfig("constructor"), null);
+  assert.equal(
+    buildWebsiteListingUrl("https://hulu-market.vercel.app/", "social-media", 21),
+    "https://hulu-market.vercel.app/social-media?channel=21"
+  );
+  assert.equal(
+    buildWebsiteListingUrl("https://hulu-market.vercel.app", "digital-products", 22),
+    "https://hulu-market.vercel.app/digital-products/22"
+  );
+  assert.equal(buildWebsiteListingUrl("https://hulu-market.vercel.app", "vehicles", 2), null);
+  assert.equal(buildWebsiteListingUrl("https://hulu-market.vercel.app", "social-media", 0), null);
 });
 
 test("Share URL uses official Telegram t.me/share/url mechanism with website link", () => {
@@ -116,6 +201,10 @@ test("Mini App includes responsive layout classes and accessible labels", () => 
   assert.ok(shell.includes("Share on Telegram"));
   assert.ok(shell.includes("Visit Hulu Market"));
   assert.ok(shell.includes("Explore Categories"));
+  assert.ok(shell.includes("Loading public listings"));
+  assert.ok(shell.includes("No active public listings"));
+  assert.ok(shell.includes("Retry"));
+  assert.ok(shell.includes("View / Buy on Website"));
 });
 
 console.log(`\nTelegram Mini App Phase 2 Tests: ${passed} passed, ${failed} failed.`);

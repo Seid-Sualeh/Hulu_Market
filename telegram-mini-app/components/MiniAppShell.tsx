@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import {
   ArrowUpRight,
+  ArrowLeft,
   BookOpen,
   Bot,
   CarFront,
@@ -12,12 +13,13 @@ import {
   GraduationCap,
   HelpCircle,
   Home,
-  Info,
+  ImageOff,
+  LoaderCircle,
   Monitor,
+  RefreshCw,
   Share2,
   ShieldCheck,
   Users,
-  X,
 } from "lucide-react";
 import BrandLogo from "./BrandLogo";
 import {
@@ -28,6 +30,11 @@ import {
   getVerifiedLinks,
   type MarketplaceCategoryInfo,
 } from "@/lib/constants";
+import {
+  buildWebsiteListingUrl,
+  getListingFeedConfig,
+  type PublicListing,
+} from "@/lib/listings";
 import {
   applyTelegramTheme,
   getTelegramWebApp,
@@ -53,12 +60,20 @@ function CategoryIcon({ name }: { name: MarketplaceCategoryInfo["iconName"] }) {
   }
 }
 
+type ListingViewState =
+  | { status: "idle" | "loading" | "unsupported" }
+  | { status: "error"; message: string }
+  | { status: "success"; listings: PublicListing[]; page: number; totalPages: number };
+
 export default function MiniAppShell() {
   const links = getVerifiedLinks();
   const shareUrl = buildTelegramShareUrl(links.home);
 
   const [ready, setReady] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<MarketplaceCategoryInfo | null>(null);
+  const [listingPage, setListingPage] = useState(1);
+  const [retryCount, setRetryCount] = useState(0);
+  const [listingState, setListingState] = useState<ListingViewState>({ status: "idle" });
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
   useEffect(() => {
@@ -85,6 +100,64 @@ export default function MiniAppShell() {
   }, []);
 
   useEffect(() => {
+    if (!selectedCategory) {
+      setListingState({ status: "idle" });
+      return;
+    }
+    if (!getListingFeedConfig(selectedCategory.id)) {
+      setListingState({ status: "unsupported" });
+      return;
+    }
+
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      category: selectedCategory.id,
+      page: String(listingPage),
+    });
+
+    setListingState({ status: "loading" });
+    fetch(`/api/listings?${params.toString()}`, { signal: controller.signal })
+      .then(async (response) => {
+        const payload: unknown = await response.json();
+        if (!response.ok || !payload || typeof payload !== "object") {
+          const errorMessage =
+            payload && typeof payload === "object" && "error" in payload &&
+            typeof payload.error === "string"
+              ? payload.error
+              : "Could not load marketplace listings. Please try again.";
+          throw new Error(errorMessage);
+        }
+
+        const result = payload as {
+          listings?: PublicListing[];
+          page?: number;
+          totalPages?: number;
+        };
+        if (!Array.isArray(result.listings)) {
+          throw new Error("The marketplace returned an invalid listings response.");
+        }
+        setListingState({
+          status: "success",
+          listings: result.listings,
+          page: result.page || listingPage,
+          totalPages: result.totalPages || 1,
+        });
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setListingState({
+          status: "error",
+          message:
+            error instanceof Error
+              ? error.message
+              : "Could not load marketplace listings. Please try again.",
+        });
+      });
+
+    return () => controller.abort();
+  }, [selectedCategory, listingPage, retryCount]);
+
+  useEffect(() => {
     const tg = getTelegramWebApp();
     const backBtn = tg?.BackButton;
     if (!backBtn) return;
@@ -109,6 +182,11 @@ export default function MiniAppShell() {
     openTelegramShare(shareUrl);
     setShareFeedback("Share dialog opened for Telegram.");
     setTimeout(() => setShareFeedback(null), 3500);
+  };
+
+  const handleSelectCategory = (category: MarketplaceCategoryInfo) => {
+    setListingPage(1);
+    setSelectedCategory(category);
   };
 
   return (
@@ -206,7 +284,7 @@ export default function MiniAppShell() {
           </p>
         </section>
 
-        {/* C. Marketplace Categories (Informational Discovery Only) */}
+        {/* C. Marketplace Categories */}
         <section id="categories" aria-labelledby="categories-heading" className="space-y-4">
           <div className="flex items-end justify-between gap-2">
             <div>
@@ -214,7 +292,7 @@ export default function MiniAppShell() {
                 Marketplace Categories
               </h2>
               <p className="text-xs text-[var(--mini-muted)]">
-                Informational overview of categories available on the Hulu Market website.
+                Explore active public listings from supported categories.
               </p>
             </div>
             <button
@@ -232,7 +310,7 @@ export default function MiniAppShell() {
               <button
                 key={category.id}
                 type="button"
-                onClick={() => setSelectedCategory(category)}
+                onClick={() => handleSelectCategory(category)}
                 className="group rounded-2xl border border-[var(--mini-border)] bg-[var(--mini-surface)] p-4 text-left hover:border-[#D4AF37]/50 hover:bg-[var(--mini-surface-raised)] transition flex flex-col justify-between gap-3"
               >
                 <div className="flex items-start gap-3">
@@ -249,71 +327,177 @@ export default function MiniAppShell() {
                   </div>
                 </div>
                 <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--mini-gold-text)]">
-                  <Info className="size-3.5" />
-                  <span>View category overview</span>
+                  <ChevronRight className="size-3.5" />
+                  <span>Explore listings</span>
                 </span>
               </button>
             ))}
           </div>
-        </section>
 
-        {/* Category Info Modal (Purely Informational) */}
-        {selectedCategory && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={selectedCategory.title}
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-3 sm:p-4"
-          >
-            <div className="w-full max-w-md rounded-2xl border border-[#D4AF37]/40 bg-[var(--mini-surface)] p-5 shadow-2xl space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="size-9 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 grid place-items-center">
+          {selectedCategory && (
+            <section
+              aria-labelledby="listing-view-heading"
+              className="rounded-2xl border border-[var(--mini-border)] bg-[var(--mini-surface)] p-4 sm:p-5 space-y-4"
+            >
+              <div className="flex items-start gap-3">
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory(null)}
+                  aria-label="Back to marketplace categories"
+                  className="mt-0.5 rounded-lg border border-[var(--mini-border)] bg-[var(--mini-surface-raised)] p-2 text-[var(--mini-text)] hover:border-[#D4AF37]/60"
+                >
+                  <ArrowLeft className="size-4" />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
                     <CategoryIcon name={selectedCategory.iconName} />
+                    <h3 id="listing-view-heading" className="text-base font-bold text-[var(--mini-heading)]">
+                      {selectedCategory.title}
+                    </h3>
                   </div>
-                  <h3 className="text-base font-bold text-[var(--mini-heading)]">{selectedCategory.title}</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--mini-muted)]">
+                    {selectedCategory.summary}
+                  </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedCategory(null)}
-                  aria-label="Close category overview"
-                  className="rounded-lg p-1.5 text-[var(--mini-muted)] hover:text-[var(--mini-heading)] hover:bg-[var(--mini-surface-raised)]"
-                >
-                  <X className="size-4" />
-                </button>
               </div>
 
-              <p className="text-xs leading-relaxed text-[var(--mini-muted)]">{selectedCategory.summary}</p>
+              {listingState.status === "loading" && (
+                <div role="status" className="flex items-center gap-2 py-6 text-sm text-[var(--mini-muted)]">
+                  <LoaderCircle className="size-4 animate-spin text-[#D4AF37]" />
+                  Loading public listings…
+                </div>
+              )}
 
-              <ul className="space-y-1.5 text-xs text-[var(--mini-muted)]">
-                {selectedCategory.highlights.map((item) => (
-                  <li key={item} className="flex items-start gap-2">
-                    <span className="mt-1.5 size-1.5 rounded-full bg-[#D4AF37] shrink-0" />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
+              {listingState.status === "unsupported" && (
+                <div className="rounded-xl border border-[var(--mini-border)] bg-[var(--mini-bg)] p-4">
+                  <h4 className="text-sm font-semibold text-[var(--mini-heading)]">
+                    Public listings aren’t available for this category yet
+                  </h4>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--mini-muted)]">
+                    The verified public feed currently supports social media and digital product listings only.
+                    We won’t show unverified or invented listings here.
+                  </p>
+                </div>
+              )}
 
-              <div className="pt-2 flex flex-col sm:flex-row gap-2">
-                <button
-                  type="button"
-                  onClick={() => openExternalWebsite(links.marketplace)}
-                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#D4AF37] px-4 py-2.5 text-xs font-bold text-[#0B0F17] hover:bg-[#e3c04f] transition"
-                >
-                  <span>Browse Marketplace on Website</span>
-                  <ExternalLink className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedCategory(null)}
-                  className="rounded-xl border border-[var(--mini-border)] bg-[var(--mini-button-color)] px-4 py-2.5 text-xs font-semibold text-[var(--mini-button-text)] hover:opacity-90 transition"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+              {listingState.status === "error" && (
+                <div role="alert" className="rounded-xl border border-rose-400/30 bg-rose-500/10 p-4">
+                  <p className="text-sm text-[var(--mini-text)]">{listingState.message}</p>
+                  <button
+                    type="button"
+                    onClick={() => setRetryCount((count) => count + 1)}
+                    className="mt-3 inline-flex items-center gap-2 rounded-lg border border-[var(--mini-border)] bg-[var(--mini-surface-raised)] px-3 py-2 text-xs font-semibold text-[var(--mini-text)]"
+                  >
+                    <RefreshCw className="size-3.5" />
+                    Retry
+                  </button>
+                </div>
+              )}
+
+              {listingState.status === "success" && listingState.listings.length === 0 && (
+                <div className="rounded-xl border border-[var(--mini-border)] bg-[var(--mini-bg)] p-4 text-sm text-[var(--mini-muted)]">
+                  No active public listings were returned for this category.
+                </div>
+              )}
+
+              {listingState.status === "success" && listingState.listings.length > 0 && (
+                <>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {listingState.listings.map((listing) => {
+                      const listingUrl = buildWebsiteListingUrl(
+                        links.home,
+                        selectedCategory.id,
+                        listing.id
+                      );
+                      return (
+                        <article
+                          key={listing.id}
+                          className="overflow-hidden rounded-xl border border-[var(--mini-border)] bg-[var(--mini-bg)]"
+                        >
+                          <div className="relative grid aspect-[16/9] place-items-center bg-[var(--mini-surface-raised)]">
+                            <ImageOff className="size-7 text-[var(--mini-muted)]" aria-hidden="true" />
+                            {listing.imageUrl && (
+                              <img
+                                src={listing.imageUrl}
+                                alt={`${listing.title} listing`}
+                                loading="lazy"
+                                className="absolute inset-0 h-full w-full object-cover"
+                                onError={(event) => {
+                                  event.currentTarget.style.display = "none";
+                                }}
+                              />
+                            )}
+                          </div>
+                          <div className="space-y-2.5 p-3.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <h4 className="text-sm font-semibold leading-snug text-[var(--mini-heading)]">
+                                {listing.title}
+                              </h4>
+                              <span className="shrink-0 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                                Active
+                              </span>
+                            </div>
+                            {listing.category && (
+                              <p className="text-[11px] text-[var(--mini-gold-text)]">{listing.category}</p>
+                            )}
+                            {listing.description && (
+                              <p className="line-clamp-3 text-xs leading-relaxed text-[var(--mini-muted)]">
+                                {listing.description}
+                              </p>
+                            )}
+                            {listing.price !== null && (
+                              <p className="text-xs font-semibold text-[var(--mini-text)]">
+                                Price: {String(listing.price)}
+                              </p>
+                            )}
+                            {listingUrl && (
+                              <button
+                                type="button"
+                                onClick={() => openExternalWebsite(listingUrl)}
+                                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#D4AF37] px-3 py-2.5 text-xs font-bold text-[#0B0F17] hover:bg-[#e3c04f] transition"
+                              >
+                                {selectedCategory.id === "social-media"
+                                  ? "View / Buy on Website"
+                                  : "View on Website"}
+                                <ExternalLink className="size-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+
+                  {listingState.totalPages > 1 && (
+                    <div className="flex items-center justify-between gap-3 border-t border-[var(--mini-border)] pt-3">
+                      <button
+                        type="button"
+                        disabled={listingState.page <= 1}
+                        onClick={() => setListingPage((page) => Math.max(1, page - 1))}
+                        className="rounded-lg border border-[var(--mini-border)] px-3 py-2 text-xs font-medium text-[var(--mini-text)] disabled:opacity-40"
+                      >
+                        Previous
+                      </button>
+                      <span className="text-xs text-[var(--mini-muted)]">
+                        Page {listingState.page} of {listingState.totalPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={listingState.page >= listingState.totalPages}
+                        onClick={() =>
+                          setListingPage((page) => Math.min(listingState.totalPages, page + 1))
+                        }
+                        className="rounded-lg border border-[var(--mini-border)] px-3 py-2 text-xs font-medium text-[var(--mini-text)] disabled:opacity-40"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+        </section>
 
         {/* D. How Hulu Market Works */}
         <section id="how-it-works" aria-labelledby="how-heading" className="space-y-4">
