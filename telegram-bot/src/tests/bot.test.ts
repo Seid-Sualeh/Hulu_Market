@@ -135,7 +135,7 @@ async function run() {
     assert.equal(flatInline[0].text, "✨ Open Hulu Market");
     assert.equal(
       flatInline[0].web_app?.url,
-      "https://telegram-mini-app-rosy-seven.vercel.app"
+      "https://telegram-mini-app-rosy-seven.vercel.app/"
     );
     assert.equal(flatInline[1].text, "🌐 Visit Website");
     assert.equal(flatInline[1].url, "https://hulu-market.vercel.app");
@@ -290,7 +290,7 @@ async function run() {
       web_app?: { url: string };
     };
     assert.equal(menuBtn.type, "web_app");
-    assert.equal(menuBtn.web_app?.url, "https://hulu-market-mini-app.vercel.app");
+    assert.equal(menuBtn.web_app?.url, "https://hulu-market-mini-app.vercel.app/");
 
     await bot.handleUpdate({
       update_id: 8,
@@ -304,7 +304,7 @@ async function run() {
         inline_keyboard: Array<Array<{ text: string; web_app?: { url: string } }>>;
       }
     ).inline_keyboard;
-    assert.equal(inlineRows[0][0].web_app?.url, "https://hulu-market-mini-app.vercel.app");
+    assert.equal(inlineRows[0][0].web_app?.url, "https://hulu-market-mini-app.vercel.app/");
   });
 
   console.log(`\nTelegram Marketing Bot Phase 1+2 Tests: ${passed} passed, ${failed} failed.`);

@@ -1,6 +1,8 @@
 # Hulu Market — Official Telegram Marketing Bot
 
-Isolated Node.js + TypeScript Telegram marketing bot for **Hulu Market** (`https://hulu-market.vercel.app`). It uses Telegram long polling and must run as a persistent worker, not a serverless function.
+Isolated Node.js + TypeScript Telegram marketing bot for **Hulu Market** (`https://hulu-market.vercel.app`). The existing Render deployment uses Telegram long polling and must run as a persistent worker, not a serverless function.
+
+The package also contains a separate Vercel Node.js webhook deployment. Choose **one** Telegram delivery mode for a bot token at a time: do not run the Render long-polling worker or `npm start` while the Vercel webhook is registered.
 
 ## Scope
 - Marketing & discovery channel only: introduces Hulu Market, presents verified public website links, and directs users to the official website.
@@ -26,6 +28,86 @@ Isolated Node.js + TypeScript Telegram marketing bot for **Hulu Market** (`https
    npm start
    ```
    Run only one polling process for a bot token at a time. Stop any local process before starting the hosted worker.
+
+## Deploy as a separate Vercel webhook project
+
+The Vercel project root must be this `telegram-bot/` directory, not the repository root. The function entry points are `api/telegram-webhook.ts` and `api/health.ts`; Vercel runs them on Node.js 22.x. The webhook URL is:
+
+`https://YOUR-VERCEL-BOT-DOMAIN/api/telegram-webhook`
+
+No persistent server or long polling is used by these function routes.
+
+### 1. Create and configure the project
+
+1. In Vercel, import this repository as a **new, separate project**. Set **Root Directory** to `telegram-bot` and do not change the website or Mini App projects.
+2. In the new project's **Settings → Environment Variables**, add these values for Production (and Preview if you intend to use Preview deployments):
+   - `TELEGRAM_BOT_TOKEN` — the private token from BotFather.
+   - `TELEGRAM_WEBHOOK_SECRET` — a private 1–256 character value containing only letters, numbers, `_` or `-`. Use the same value in the local PowerShell session when registering the webhook.
+   - `WEBSITE_BASE_URL` — `https://hulu-market.vercel.app`.
+   - `TELEGRAM_MINI_APP_URL` — `https://telegram-mini-app-rosy-seven.vercel.app/`.
+3. Keep all four values server-side. Never add a `NEXT_PUBLIC_` prefix, commit them, or paste them in logs or source files.
+4. Deploy the project from Vercel, or use these PowerShell commands after configuring the project in the dashboard:
+   ```powershell
+   Set-Location .\telegram-bot
+   npx vercel login
+   npx vercel link
+   npx vercel --prod
+   ```
+   When prompted during `vercel link`, link the separate bot project. Redeploy after changing any environment variable.
+
+### 2. Register and check the Telegram webhook
+
+Set the token and webhook secret in the current PowerShell session without echoing their values:
+
+```powershell
+$secureToken = Read-Host "Telegram bot token" -AsSecureString
+$tokenPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
+try {
+    $env:TELEGRAM_BOT_TOKEN = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($tokenPointer)
+}
+finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($tokenPointer)
+    $secureToken.Dispose()
+}
+
+$secureSecret = Read-Host "Telegram webhook secret" -AsSecureString
+$secretPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureSecret)
+try {
+    $env:TELEGRAM_WEBHOOK_SECRET = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($secretPointer)
+}
+finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($secretPointer)
+    $secureSecret.Dispose()
+}
+```
+
+From `telegram-bot/`, register the production URL and then check the status:
+
+```powershell
+.\scripts\manage-webhook.ps1 -Action register -WebhookBaseUrl "https://YOUR-VERCEL-BOT-DOMAIN"
+.\scripts\manage-webhook.ps1 -Action check
+```
+
+The script calls Telegram `setWebhook` with the secret header value and checks using `getWebhookInfo`; it does not display the bot token or secret. After each production redeployment that changes domains, register the new URL again with `-Action register`.
+
+### 3. Verify
+
+1. Open `https://YOUR-VERCEL-BOT-DOMAIN/api/health`; expect `{"status":"ok"}`. This endpoint is informational and is not required to keep serverless functions alive.
+2. Run `.\scripts\manage-webhook.ps1 -Action check`; confirm the reported URL ends in `/api/telegram-webhook` and `LastErrorMessage` is empty.
+3. Send `/start` to the bot in Telegram. Confirm the Hulu Market welcome message, the Mini App button (`https://telegram-mini-app-rosy-seven.vercel.app/`), and the website button (`https://hulu-market.vercel.app/`). Also test `/website`, `/marketplace`, `/about`, and `/help`.
+
+### Delivery and duplicate updates
+
+Telegram webhooks are delivered at least once. This initial Vercel implementation has no durable update store and intentionally does not use a process-global `Set` as if it were cross-instance deduplication. Repeated deliveries may therefore process the same update more than once. A durable atomic deduplication store would need to be provisioned separately (for example, a database/Redis product with persistence); none is added automatically. The handler returns a failure status when processing fails so Telegram can retry.
+
+### Troubleshooting
+
+- **Webhook URL is empty or incorrect:** check the Vercel Production domain and run the registration command again.
+- **401 from Telegram delivery / requests are not accepted:** ensure `TELEGRAM_WEBHOOK_SECRET` in Vercel is identical to the secure PowerShell prompt value, then redeploy and register again.
+- **Vercel says webhook is not configured:** verify that all four required environment variables are set for Production and redeploy.
+- **Telegram reports a recent webhook error:** inspect Vercel function logs for the timestamp. The function logs only a generic processing error, not request payloads or credentials; check that Telegram API calls can complete and retry with `/start`.
+- **A deployment uses the wrong project or route returns 404:** confirm the separate Vercel project's Root Directory is `telegram-bot`, then redeploy.
+- **Do not start `npm start` or another polling worker with this token.** The polling process calls `deleteWebhook` and conflicts with Vercel webhook delivery.
 
 ## Deploy as a persistent Render worker
 

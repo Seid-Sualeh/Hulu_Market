@@ -47,10 +47,12 @@ export interface BotCommand {
 export class TelegramApiClient {
   private readonly baseUrl: string;
   private readonly fetchFn: FetchLike;
+  private readonly requestTimeoutMs?: number;
 
-  constructor(botToken: string, fetchFn: FetchLike = fetch) {
+  constructor(botToken: string, fetchFn: FetchLike = fetch, requestTimeoutMs?: number) {
     this.baseUrl = `https://api.telegram.org/bot${botToken}`;
     this.fetchFn = fetchFn;
+    this.requestTimeoutMs = requestTimeoutMs;
   }
 
   private async call<T>(
@@ -58,11 +60,19 @@ export class TelegramApiClient {
     payload?: Record<string, unknown>,
     signal?: AbortSignal
   ): Promise<T> {
+    const timeoutSignal =
+      this.requestTimeoutMs === undefined
+        ? undefined
+        : AbortSignal.timeout(this.requestTimeoutMs);
+    const requestSignal =
+      signal && timeoutSignal
+        ? AbortSignal.any([signal, timeoutSignal])
+        : signal ?? timeoutSignal;
     const res = await this.fetchFn(`${this.baseUrl}/${method}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: payload ? JSON.stringify(payload) : undefined,
-      signal,
+      signal: requestSignal,
     });
 
     const data = (await res.json()) as {

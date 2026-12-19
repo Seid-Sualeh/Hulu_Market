@@ -1,0 +1,10 @@
+{
+  "functions": {
+    "api/telegram-webhook.ts": {
+      "maxDuration": 10
+    },
+    "api/health.ts": {
+      "maxDuration": 5
+    }
+  }
+}

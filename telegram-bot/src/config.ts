@@ -59,11 +59,12 @@ export function loadBotConfig(env: NodeJS.ProcessEnv = process.env): BotConfig {
       "[Config Error] TELEGRAM_MINI_APP_URL is missing. Set it to the deployed Mini App HTTPS URL."
     );
   }
-  const miniAppUrl = normalizeHttpsUrl(
+  const normalizedMiniAppUrl = normalizeHttpsUrl(
     rawMiniAppUrl,
     rawMiniAppUrl,
     "TELEGRAM_MINI_APP_URL"
   );
+  const miniAppUrl = new URL(normalizedMiniAppUrl).toString();
 
   return {
     botToken,
