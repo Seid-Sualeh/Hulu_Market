@@ -50,11 +50,18 @@ export async function GET(request: Request): Promise<Response> {
       pagination.totalPages > 0
         ? pagination.totalPages
         : 1;
+    const total =
+      typeof pagination.total === "number" &&
+      Number.isSafeInteger(pagination.total) &&
+      pagination.total >= 0
+        ? pagination.total
+        : null;
 
     return Response.json({
       listings: mapPublicListings(payload.channels, feed.listingType),
       page,
       totalPages,
+      total,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Unknown request error";

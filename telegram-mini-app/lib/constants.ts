@@ -44,6 +44,7 @@ export function getVerifiedLinks(baseUrl = getWebsiteBaseUrl()) {
 
 export interface MarketplaceCategoryInfo {
   id: string;
+  routeSlug: string;
   title: string;
   summary: string;
   highlights: string[];
@@ -53,6 +54,7 @@ export interface MarketplaceCategoryInfo {
 export const MARKETPLACE_CATEGORIES: MarketplaceCategoryInfo[] = [
   {
     id: "social-media",
+    routeSlug: "social-media",
     title: "Social Media Accounts & Channels",
     summary:
       "Discover social channels and pages across platforms such as Telegram, YouTube, Facebook, Instagram, and TikTok.",
@@ -65,6 +67,7 @@ export const MARKETPLACE_CATEGORIES: MarketplaceCategoryInfo[] = [
   },
   {
     id: "digital-products",
+    routeSlug: "digital-products",
     title: "Digital Products",
     summary:
       "Explore ebooks, study notes, templates, guides, and downloadable digital resources listed by creators.",
@@ -77,6 +80,7 @@ export const MARKETPLACE_CATEGORIES: MarketplaceCategoryInfo[] = [
   },
   {
     id: "electronics",
+    routeSlug: "electronics",
     title: "Electronics",
     summary:
       "Browse consumer electronics and tech items shared by marketplace sellers on Hulu Market.",
@@ -88,6 +92,7 @@ export const MARKETPLACE_CATEGORIES: MarketplaceCategoryInfo[] = [
   },
   {
     id: "vehicles",
+    routeSlug: "vehicles",
     title: "Vehicles",
     summary:
       "Discover vehicle listings and automotive offerings available on the Hulu Market platform.",
@@ -99,6 +104,7 @@ export const MARKETPLACE_CATEGORIES: MarketplaceCategoryInfo[] = [
   },
   {
     id: "houses-properties",
+    routeSlug: "properties",
     title: "Houses & Properties",
     summary:
       "Explore residential and commercial property listings featured on Hulu Market.",
@@ -110,6 +116,7 @@ export const MARKETPLACE_CATEGORIES: MarketplaceCategoryInfo[] = [
   },
   {
     id: "educational-resources",
+    routeSlug: "education",
     title: "Educational Resources",
     summary:
       "Find educational videos, learning materials, and academic study resources.",

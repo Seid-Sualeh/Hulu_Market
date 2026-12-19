@@ -7,10 +7,10 @@ Isolated Node.js + TypeScript Telegram marketing bot for **Hulu Market** (`https
 - **No** payments, deposits, wallet funding, escrow checkout, refunds, or transaction processing.
 - **No** second user database; **no** collection of passwords, OTPs, or payment credentials.
 - Completely isolated from `frontend/`, `backend/`, and the production MySQL database.
-- `/start` responds on every invocation, including `/start` deep-link payloads. The welcome message includes the Mini App launch button when `TELEGRAM_MINI_APP_URL` is configured.
+- `/start` responds on every invocation, including `/start` deep-link payloads. `TELEGRAM_MINI_APP_URL` is required so the welcome message always includes the Mini App launch button.
 
 ## Local setup
-1. Copy `.env.example` to `.env` and set `TELEGRAM_BOT_TOKEN` from `@BotFather`. Never commit the token.
+1. Copy `.env.example` to `.env`, set `TELEGRAM_BOT_TOKEN` from `@BotFather`, and keep `WEBSITE_BASE_URL` and `TELEGRAM_MINI_APP_URL` configured. Never commit the token.
 2. Install dependencies and build:
    ```bash
    cd telegram-bot

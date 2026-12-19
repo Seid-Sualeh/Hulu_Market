@@ -59,11 +59,20 @@ const TEST_CONFIG = loadBotConfig({
   TELEGRAM_BOT_TOKEN: "123456:TEST_TOKEN_ABCDEF1234567890",
   WEBSITE_BASE_URL: "https://hulu-market.vercel.app",
   TELEGRAM_BOT_LOGO_URL: "https://hulu-market.vercel.app/logo.png",
+  TELEGRAM_MINI_APP_URL: "https://telegram-mini-app-rosy-seven.vercel.app",
 });
 
 async function run() {
   await test("Config rejects missing or non-HTTPS URLs", () => {
     assert.throws(() => loadBotConfig({}), /TELEGRAM_BOT_TOKEN is missing/);
+    assert.throws(
+      () =>
+        loadBotConfig({
+          TELEGRAM_BOT_TOKEN: "123456:TEST_TOKEN_ABCDEF1234567890",
+          WEBSITE_BASE_URL: "https://hulu-market.vercel.app",
+        }),
+      /TELEGRAM_MINI_APP_URL is missing/
+    );
     assert.throws(
       () =>
         loadBotConfig({
@@ -87,16 +96,17 @@ async function run() {
     const bot = new HuluMarketingBot(api, TEST_CONFIG);
     await bot.syncTelegramProfile();
 
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, 4);
     assert.equal(calls[0].method, "setMyCommands");
     assert.deepEqual(calls[0].body.commands, BOT_COMMANDS);
     assert.equal(calls[1].method, "setMyShortDescription");
     assert.equal(calls[1].body.short_description, BOT_SHORT_DESCRIPTION);
     assert.equal(calls[2].method, "setMyDescription");
     assert.equal(calls[2].body.description, BOT_DESCRIPTION);
+    assert.equal(calls[3].method, "setChatMenuButton");
   });
 
-  await test("/start sends welcome message with logo, website link, and all 4 menu options", async () => {
+  await test("/start sends the welcome message, logo, and the 4 required inline buttons", async () => {
     const { api, calls } = createMockApi();
     const bot = new HuluMarketingBot(api, TEST_CONFIG);
 
@@ -109,15 +119,29 @@ async function run() {
     assert.equal(calls[0].method, "sendPhoto");
     assert.equal(calls[0].body.photo, "https://hulu-market.vercel.app/logo.png");
     const caption = String(calls[0].body.caption);
-    assert.ok(caption.includes("Hulu Market"));
-    assert.ok(caption.includes("https://hulu-market.vercel.app"));
+    assert.match(caption, /Welcome to Hulu Market!/);
+    assert.match(caption, /Everything You Need, One Marketplace\./);
+    assert.match(caption, /Explore our marketplace and discover available opportunities\./);
 
-    const inlineRows = (calls[0].body.reply_markup as { inline_keyboard: Array<Array<{ text: string; url?: string; callback_data?: string }>> }).inline_keyboard;
+    const inlineRows = (
+      calls[0].body.reply_markup as {
+        inline_keyboard: Array<
+          Array<{ text: string; url?: string; web_app?: { url: string } }>
+        >;
+      }
+    ).inline_keyboard;
     const flatInline = inlineRows.flat();
     assert.equal(flatInline.length, 4);
-    assert.equal(flatInline[0].url, "https://hulu-market.vercel.app");
-    assert.equal(flatInline[1].url, "https://hulu-market.vercel.app/marketplace");
-    assert.equal(flatInline[2].callback_data, "menu:about");
+    assert.equal(flatInline[0].text, "✨ Open Hulu Market");
+    assert.equal(
+      flatInline[0].web_app?.url,
+      "https://telegram-mini-app-rosy-seven.vercel.app"
+    );
+    assert.equal(flatInline[1].text, "🌐 Visit Website");
+    assert.equal(flatInline[1].url, "https://hulu-market.vercel.app");
+    assert.equal(flatInline[2].text, "🛒 Explore Marketplace");
+    assert.equal(flatInline[2].url, "https://hulu-market.vercel.app/marketplace");
+    assert.equal(flatInline[3].text, "📚 Help Center");
     assert.equal(flatInline[3].url, "https://hulu-market.vercel.app/help");
 
     assert.equal(calls[1].method, "sendMessage");
@@ -144,7 +168,7 @@ async function run() {
 
     assert.equal(calls[0].method, "sendPhoto");
     assert.equal(calls[1].method, "sendMessage");
-    assert.ok(String(calls[1].body.text).includes("https://hulu-market.vercel.app"));
+    assert.match(String(calls[1].body.text), /Welcome to Hulu Market!/);
   });
 
   await test("/start replies on repeat launches and accepts Telegram deep-link payloads", async () => {
@@ -164,7 +188,7 @@ async function run() {
     assert.equal(calls.filter((call) => call.method === "sendMessage").length, 2);
     const welcome = String(calls[0].body.caption);
     assert.match(welcome, /Everything You Need, One Marketplace/i);
-    assert.match(welcome, /electronics, vehicles, properties, and educational resources/i);
+    assert.match(welcome, /electronics, vehicles, properties and educational resources/i);
   });
 
   await test("Menu buttons & callback queries direct users to verified URLs", async () => {

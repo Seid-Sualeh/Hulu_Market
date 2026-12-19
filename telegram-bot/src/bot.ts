@@ -32,22 +32,17 @@ export const BOT_COMMANDS: BotCommand[] = [
 
 export function buildMainMenuInlineKeyboard(
   urls: VerifiedWebsiteUrls,
-  miniAppUrl?: string
+  miniAppUrl: string
 ): TelegramReplyMarkup {
   const rows: TelegramReplyMarkup["inline_keyboard"] = [
     [
-      { text: `🌐 ${BOT_MENU_LABELS.VISIT_WEBSITE}`, url: urls.home },
-      { text: `🛒 ${BOT_MENU_LABELS.EXPLORE_MARKETPLACE}`, url: urls.marketplace },
+      { text: "🌐 Visit Website", url: urls.home },
+      { text: "🛒 Explore Marketplace", url: urls.marketplace },
     ],
-    [
-      { text: `ℹ️ ${BOT_MENU_LABELS.ABOUT_HULU_MARKET}`, callback_data: "menu:about" },
-      { text: `📚 ${BOT_MENU_LABELS.CUSTOMER_HELP}`, url: urls.help },
-    ],
+    [{ text: "📚 Help Center", url: urls.help }],
   ];
 
-  if (miniAppUrl) {
-    rows.unshift([{ text: "✨ Open Hulu Market Mini App", web_app: { url: miniAppUrl } }]);
-  }
+  rows.unshift([{ text: "✨ Open Hulu Market", web_app: { url: miniAppUrl } }]);
 
   return { inline_keyboard: rows };
 }
@@ -78,13 +73,11 @@ export class HuluMarketingBot {
     await this.api.setMyCommands(BOT_COMMANDS);
     await this.api.setMyShortDescription(BOT_SHORT_DESCRIPTION);
     await this.api.setMyDescription(BOT_DESCRIPTION);
-    if (this.config.miniAppUrl) {
-      await this.api.setChatMenuButton(this.config.miniAppUrl, "Open Hulu Market");
-    }
+    await this.api.setChatMenuButton(this.config.miniAppUrl, "Open Hulu Market");
   }
 
   private async sendWelcome(chatId: number): Promise<void> {
-    const caption = buildWelcomeMessage(this.urls);
+    const caption = buildWelcomeMessage();
     const inlineMarkup = buildMainMenuInlineKeyboard(this.urls, this.config.miniAppUrl);
 
     try {
@@ -208,7 +201,7 @@ export class HuluMarketingBot {
       await this.api.sendMessage({
         chatId,
         text: buildSecurityRedirectMessage(this.urls),
-        replyMarkup: buildMainMenuInlineKeyboard(this.urls),
+        replyMarkup: buildMainMenuInlineKeyboard(this.urls, this.config.miniAppUrl),
       });
       return;
     }
@@ -216,7 +209,7 @@ export class HuluMarketingBot {
     await this.api.sendMessage({
       chatId,
       text: buildFallbackGuideMessage(this.urls),
-      replyMarkup: buildMainMenuInlineKeyboard(this.urls),
+      replyMarkup: buildMainMenuInlineKeyboard(this.urls, this.config.miniAppUrl),
     });
   }
 }

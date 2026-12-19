@@ -13,7 +13,10 @@ import {
   getListingFeedConfig,
   mapPublicListings,
 } from "../lib/listings.ts";
-import { getTelegramThemeVariables } from "../lib/telegram.ts";
+import {
+  getTelegramThemeVariables,
+  supportsTelegramBackButton,
+} from "../lib/telegram.ts";
 
 let passed = 0;
 let failed = 0;
@@ -128,6 +131,21 @@ test("Supported category actions use verified website detail routes only", () =>
   assert.equal(buildWebsiteListingUrl("https://hulu-market.vercel.app", "social-media", 0), null);
 });
 
+test("Homepage category cards resolve to six dedicated category routes", () => {
+  const expectedRoutes = [
+    "social-media",
+    "digital-products",
+    "electronics",
+    "vehicles",
+    "properties",
+    "education",
+  ];
+  assert.deepEqual(
+    MARKETPLACE_CATEGORIES.map((category) => category.routeSlug),
+    expectedRoutes
+  );
+});
+
 test("Share URL uses official Telegram t.me/share/url mechanism with website link", () => {
   const shareUrl = buildTelegramShareUrl("https://hulu-market.vercel.app");
   assert.ok(shareUrl.startsWith("https://t.me/share/url?"));
@@ -173,10 +191,31 @@ test("Telegram theme colors override defaults only when valid", () => {
   assert.equal(getTelegramThemeVariables({ bg_color: "red" }, "light")["--mini-bg"], "#F4F5F7");
 });
 
+test("Telegram BackButton is used only when supported by the client version", () => {
+  const backButton = {
+    show: () => {},
+    hide: () => {},
+    onClick: () => {},
+    offClick: () => {},
+  };
+  assert.equal(supportsTelegramBackButton(null), false);
+  assert.equal(supportsTelegramBackButton({ BackButton: backButton, version: "6.0" }), false);
+  assert.equal(supportsTelegramBackButton({ BackButton: backButton, version: "6.1" }), true);
+  assert.equal(
+    supportsTelegramBackButton({
+      BackButton: backButton,
+      isVersionAtLeast: (version) => version === "6.1",
+    }),
+    true
+  );
+});
+
 test("Mini App contains zero payment, checkout, escrow, or secret-token code", () => {
   const shellPath = path.resolve("components", "MiniAppShell.tsx");
+  const categoryPagePath = path.resolve("components", "CategoryListingsPage.tsx");
   const layoutPath = path.resolve("app", "layout.tsx");
   const shell = fs.readFileSync(shellPath, "utf8");
+  const categoryPage = fs.readFileSync(categoryPagePath, "utf8");
   const layout = fs.readFileSync(layoutPath, "utf8");
 
   for (const forbidden of [
@@ -190,21 +229,72 @@ test("Mini App contains zero payment, checkout, escrow, or secret-token code", (
     "Submit Deposit",
   ]) {
     assert.ok(!shell.includes(forbidden), `MiniAppShell must not include ${forbidden}`);
+    assert.ok(!categoryPage.includes(forbidden), `CategoryListingsPage must not include ${forbidden}`);
     assert.ok(!layout.includes(forbidden), `layout must not include ${forbidden}`);
   }
 });
 
-test("Mini App includes responsive layout classes and accessible labels", () => {
+test("Homepage navigates to category pages without rendering listings inline", () => {
   const shell = fs.readFileSync(path.resolve("components", "MiniAppShell.tsx"), "utf8");
-  assert.ok(shell.includes("sm:grid-cols-2"));
+  const categoryPage = fs.readFileSync(
+    path.resolve("components", "CategoryListingsPage.tsx"),
+    "utf8"
+  );
+  const routePage = fs.readFileSync(
+    path.resolve("app", "categories", "[category]", "page.tsx"),
+    "utf8"
+  );
+
+  assert.ok(shell.includes('href={`/categories/${category.routeSlug}`}'));
+  assert.ok(!shell.includes("/api/listings"));
+  assert.ok(!shell.includes("View / Buy on Website"));
+  assert.ok(routePage.includes("generateStaticParams"));
+  assert.ok(routePage.includes("CategoryListingsPage"));
+  for (const section of [
+    "Hero Section",
+    "Marketplace Categories",
+    "How Hulu Market Works",
+    "Trust &amp; Safety",
+    "Customer Support",
+    "Share Hulu Market",
+  ]) {
+    assert.ok(shell.includes(section), `Homepage should keep ${section}`);
+  }
+  assert.ok(categoryPage.includes("View / Buy on Website"));
+  assert.ok(categoryPage.includes("View on Website"));
+});
+
+test("Dedicated category pages support Telegram and browser back navigation", () => {
+  const shell = fs.readFileSync(path.resolve("components", "MiniAppShell.tsx"), "utf8");
+  const categoryPage = fs.readFileSync(
+    path.resolve("components", "CategoryListingsPage.tsx"),
+    "utf8"
+  );
+
+  assert.ok(shell.includes("tg.BackButton?.hide()"));
+  assert.ok(categoryPage.includes("backButton.show()"));
+  assert.ok(categoryPage.includes("backButton.onClick(handleBack)"));
+  assert.ok(categoryPage.includes("backButton.offClick(handleBack)"));
+  assert.ok(categoryPage.includes("backButton.hide()"));
+  assert.ok(categoryPage.includes('router.replace("/")'));
+  assert.ok(categoryPage.includes('href="/"'));
+});
+
+test("Category listings keep responsive grids and accessible loading/error states", () => {
+  const shell = fs.readFileSync(path.resolve("components", "MiniAppShell.tsx"), "utf8");
+  const categoryPage = fs.readFileSync(
+    path.resolve("components", "CategoryListingsPage.tsx"),
+    "utf8"
+  );
   assert.ok(shell.includes("aria-labelledby"));
   assert.ok(shell.includes("Share on Telegram"));
   assert.ok(shell.includes("Visit Hulu Market"));
   assert.ok(shell.includes("Explore Categories"));
-  assert.ok(shell.includes("Loading public listings"));
-  assert.ok(shell.includes("No active public listings"));
-  assert.ok(shell.includes("Retry"));
-  assert.ok(shell.includes("View / Buy on Website"));
+  assert.ok(categoryPage.includes("sm:grid-cols-2 lg:grid-cols-3"));
+  assert.ok(categoryPage.includes("Loading public listings"));
+  assert.ok(categoryPage.includes("No active public listings"));
+  assert.ok(categoryPage.includes("Retry"));
+  assert.ok(categoryPage.includes("role=\"alert\""));
 });
 
 console.log(`\nTelegram Mini App Phase 2 Tests: ${passed} passed, ${failed} failed.`);

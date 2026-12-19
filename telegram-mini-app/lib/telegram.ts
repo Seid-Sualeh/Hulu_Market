@@ -23,6 +23,8 @@ export interface TelegramBackButton {
 export interface TelegramWebApp {
   ready: () => void;
   expand: () => void;
+  version?: string;
+  isVersionAtLeast?: (version: string) => boolean;
   onEvent?: (eventType: "themeChanged", eventHandler: () => void) => void;
   offEvent?: (eventType: "themeChanged", eventHandler: () => void) => void;
   openLink?: (url: string, options?: { try_instant_view?: boolean }) => void;
@@ -44,6 +46,18 @@ declare global {
 export function getTelegramWebApp(): TelegramWebApp | null {
   if (typeof window === "undefined") return null;
   return window.Telegram?.WebApp ?? null;
+}
+
+export function supportsTelegramBackButton(
+  telegram: Pick<TelegramWebApp, "BackButton" | "version" | "isVersionAtLeast"> | null
+): boolean {
+  if (!telegram?.BackButton) return false;
+  if (telegram.isVersionAtLeast) return telegram.isVersionAtLeast("6.1");
+  if (!telegram.version) return true;
+
+  const [major, minor] = telegram.version.split(".").map(Number);
+  return Number.isFinite(major) && Number.isFinite(minor) &&
+    (major > 6 || (major === 6 && minor >= 1));
 }
 
 function validThemeColor(color: string | undefined, fallback: string): string {

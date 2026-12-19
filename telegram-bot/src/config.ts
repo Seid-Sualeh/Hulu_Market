@@ -4,7 +4,7 @@ export interface BotConfig {
   botToken: string;
   websiteBaseUrl: string;
   logoUrl: string;
-  miniAppUrl?: string;
+  miniAppUrl: string;
   pollTimeoutSeconds: number;
 }
 
@@ -54,9 +54,16 @@ export function loadBotConfig(env: NodeJS.ProcessEnv = process.env): BotConfig {
   );
 
   const rawMiniAppUrl = (env.TELEGRAM_MINI_APP_URL || "").trim();
-  const miniAppUrl = rawMiniAppUrl
-    ? normalizeHttpsUrl(rawMiniAppUrl, rawMiniAppUrl, "TELEGRAM_MINI_APP_URL")
-    : undefined;
+  if (!rawMiniAppUrl) {
+    throw new Error(
+      "[Config Error] TELEGRAM_MINI_APP_URL is missing. Set it to the deployed Mini App HTTPS URL."
+    );
+  }
+  const miniAppUrl = normalizeHttpsUrl(
+    rawMiniAppUrl,
+    rawMiniAppUrl,
+    "TELEGRAM_MINI_APP_URL"
+  );
 
   return {
     botToken,

@@ -34,6 +34,8 @@ npm test
 
 The Mini App server route `GET /api/listings` reads from the existing public, read-only backend endpoint `https://hulu-market-backend.onrender.com/api/channels`. It requests paginated active listings and returns only listing ID, title, category, description, price, status, and cover image. It uses no credentials and does not call private or administrative APIs.
 
+Category cards navigate to dedicated routes: `/categories/social-media`, `/categories/digital-products`, `/categories/electronics`, `/categories/vehicles`, `/categories/properties`, and `/categories/education`. These pages show only category content, provide a Back to Home link, and support browser and Telegram BackButton navigation.
+
 The verified public feed currently provides social media (`listing_type=social-media`) and digital products (`listing_type=ebooks-digital`). Social listing links use the existing `/social-media?channel=<id>` route; digital product links use `/digital-products/<id>`. Electronics, vehicles, houses/properties, and educational resources do not currently have a verified public listings feed/detail route and therefore display a limitation message rather than fabricated listings.
 
 The website's `/api/channels` proxy returned HTTP 500 during investigation, so the Mini App route calls the backend's existing public endpoint directly from the server. If that upstream service is unavailable, the category view shows an error with a retry option.
@@ -61,7 +63,7 @@ Deploy `telegram-mini-app/` as its **own** Vercel project (do **not** overwrite 
    ```
 2. Restart `telegram-bot` (`npm run build && npm start`). On startup, `syncTelegramProfile()` configures:
    - The Telegram chat menu button via `setChatMenuButton` (`Open Hulu Market` → Mini App URL).
-   - The inline **✨ Open Hulu Market Mini App** launch button on `/start`.
+   - The inline **✨ Open Hulu Market** launch button on `/start`, alongside website, marketplace, and help links.
 
 ### Option B: Manual BotFather setup
 1. Open `@BotFather` in Telegram → `/mybots` → select your Hulu Market bot.
