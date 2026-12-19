@@ -1,0 +1,211 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import {
+  BOT_DESCRIPTION,
+  BOT_MENU_LABELS,
+  BOT_SHORT_DESCRIPTION,
+  HULU_BRAND,
+  getVerifiedWebsiteUrls,
+} from "../branding.js";
+import { BOT_COMMANDS, HuluMarketingBot } from "../bot.js";
+import { loadBotConfig } from "../config.js";
+import { TelegramApiClient, type FetchLike } from "../telegramApi.js";
+
+let passed = 0;
+let failed = 0;
+
+async function test(name: string, fn: () => Promise<void> | void) {
+  try {
+    await fn();
+    console.log(`PASS: ${name}`);
+    passed += 1;
+  } catch (err) {
+    console.error(`FAIL: ${name}`, err);
+    failed += 1;
+  }
+}
+
+interface RecordedCall {
+  method: string;
+  body: Record<string, unknown>;
+}
+
+function createMockApi(options?: { failSendPhoto?: boolean }) {
+  const calls: RecordedCall[] = [];
+  const mockFetch: FetchLike = async (url, init) => {
+    const method = String(url).split("/").pop() || "";
+    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+    calls.push({ method, body });
+
+    if (options?.failSendPhoto && method === "sendPhoto") {
+      return new Response(
+        JSON.stringify({ ok: false, error_code: 400, description: "Bad photo URL" }),
+        { status: 400, headers: { "Content-Type": "application/json" } }
+      );
+    }
+
+    return new Response(JSON.stringify({ ok: true, result: true }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  const api = new TelegramApiClient("123456:TEST_TOKEN_ABCDEF1234567890", mockFetch);
+  return { api, calls };
+}
+
+const TEST_CONFIG = loadBotConfig({
+  TELEGRAM_BOT_TOKEN: "123456:TEST_TOKEN_ABCDEF1234567890",
+  WEBSITE_BASE_URL: "https://hulu-market.vercel.app",
+  TELEGRAM_BOT_LOGO_URL: "https://hulu-market.vercel.app/logo.png",
+});
+
+async function run() {
+  await test("Config rejects missing or non-HTTPS URLs", () => {
+    assert.throws(() => loadBotConfig({}), /TELEGRAM_BOT_TOKEN is missing/);
+    assert.throws(
+      () =>
+        loadBotConfig({
+          TELEGRAM_BOT_TOKEN: "123456:TEST_TOKEN_ABCDEF1234567890",
+          WEBSITE_BASE_URL: "http://insecure.example.com",
+        }),
+      /must use https:\/\//
+    );
+  });
+
+  await test("Verified website URLs match existing Hulu Market public routes", () => {
+    const urls = getVerifiedWebsiteUrls(TEST_CONFIG.websiteBaseUrl);
+    assert.equal(urls.home, "https://hulu-market.vercel.app");
+    assert.equal(urls.marketplace, "https://hulu-market.vercel.app/marketplace");
+    assert.equal(urls.help, "https://hulu-market.vercel.app/help");
+    assert.equal(HULU_BRAND.primaryGold, "#D4AF37");
+  });
+
+  await test("syncTelegramProfile configures commands and descriptions", async () => {
+    const { api, calls } = createMockApi();
+    const bot = new HuluMarketingBot(api, TEST_CONFIG);
+    await bot.syncTelegramProfile();
+
+    assert.equal(calls.length, 3);
+    assert.equal(calls[0].method, "setMyCommands");
+    assert.deepEqual(calls[0].body.commands, BOT_COMMANDS);
+    assert.equal(calls[1].method, "setMyShortDescription");
+    assert.equal(calls[1].body.short_description, BOT_SHORT_DESCRIPTION);
+    assert.equal(calls[2].method, "setMyDescription");
+    assert.equal(calls[2].body.description, BOT_DESCRIPTION);
+  });
+
+  await test("/start sends welcome message with logo, website link, and all 4 menu options", async () => {
+    const { api, calls } = createMockApi();
+    const bot = new HuluMarketingBot(api, TEST_CONFIG);
+
+    await bot.handleUpdate({
+      update_id: 1,
+      message: { message_id: 10, chat: { id: 999, type: "private" }, text: "/start" },
+    });
+
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].method, "sendPhoto");
+    assert.equal(calls[0].body.photo, "https://hulu-market.vercel.app/logo.png");
+    const caption = String(calls[0].body.caption);
+    assert.ok(caption.includes("Hulu Market"));
+    assert.ok(caption.includes("https://hulu-market.vercel.app"));
+
+    const inlineRows = (calls[0].body.reply_markup as { inline_keyboard: Array<Array<{ text: string; url?: string; callback_data?: string }>> }).inline_keyboard;
+    const flatInline = inlineRows.flat();
+    assert.equal(flatInline.length, 4);
+    assert.equal(flatInline[0].url, "https://hulu-market.vercel.app");
+    assert.equal(flatInline[1].url, "https://hulu-market.vercel.app/marketplace");
+    assert.equal(flatInline[2].callback_data, "menu:about");
+    assert.equal(flatInline[3].url, "https://hulu-market.vercel.app/help");
+
+    assert.equal(calls[1].method, "sendMessage");
+    const kb = (calls[1].body.reply_markup as { keyboard: Array<Array<{ text: string }>> }).keyboard.flat();
+    assert.deepEqual(
+      kb.map((b) => b.text),
+      [
+        BOT_MENU_LABELS.VISIT_WEBSITE,
+        BOT_MENU_LABELS.EXPLORE_MARKETPLACE,
+        BOT_MENU_LABELS.ABOUT_HULU_MARKET,
+        BOT_MENU_LABELS.CUSTOMER_HELP,
+      ]
+    );
+  });
+
+  await test("/start falls back to sendMessage if sendPhoto fails", async () => {
+    const { api, calls } = createMockApi({ failSendPhoto: true });
+    const bot = new HuluMarketingBot(api, TEST_CONFIG);
+
+    await bot.handleUpdate({
+      update_id: 2,
+      message: { message_id: 11, chat: { id: 999, type: "private" }, text: "/start" },
+    });
+
+    assert.equal(calls[0].method, "sendPhoto");
+    assert.equal(calls[1].method, "sendMessage");
+    assert.ok(String(calls[1].body.text).includes("https://hulu-market.vercel.app"));
+  });
+
+  await test("Menu buttons & callback queries direct users to verified URLs", async () => {
+    const { api, calls } = createMockApi();
+    const bot = new HuluMarketingBot(api, TEST_CONFIG);
+
+    await bot.handleUpdate({
+      update_id: 3,
+      message: { message_id: 12, chat: { id: 100, type: "private" }, text: BOT_MENU_LABELS.VISIT_WEBSITE },
+    });
+    await bot.handleUpdate({
+      update_id: 4,
+      message: { message_id: 13, chat: { id: 100, type: "private" }, text: BOT_MENU_LABELS.EXPLORE_MARKETPLACE },
+    });
+    await bot.handleUpdate({
+      update_id: 5,
+      callback_query: { id: "cq1", data: "menu:about", message: { chat: { id: 100 } } },
+    });
+    await bot.handleUpdate({
+      update_id: 6,
+      message: { message_id: 14, chat: { id: 100, type: "private" }, text: BOT_MENU_LABELS.CUSTOMER_HELP },
+    });
+
+    const sentTexts = calls.filter((c) => c.method === "sendMessage").map((c) => String(c.body.text));
+    assert.ok(sentTexts[0].includes("https://hulu-market.vercel.app"));
+    assert.ok(sentTexts[1].includes("https://hulu-market.vercel.app/marketplace"));
+    assert.ok(sentTexts[2].includes("About Hulu Market"));
+    assert.ok(sentTexts[3].includes("https://hulu-market.vercel.app/help"));
+  });
+
+  await test("Sensitive/payment prompts trigger security notice without collecting credentials", async () => {
+    const { api, calls } = createMockApi();
+    const bot = new HuluMarketingBot(api, TEST_CONFIG);
+
+    await bot.handleUpdate({
+      update_id: 7,
+      message: { message_id: 15, chat: { id: 100, type: "private" }, text: "How do I pay or deposit via Telebirr?" },
+    });
+
+    assert.equal(calls.length, 1);
+    const reply = String(calls[0].body.text);
+    assert.match(reply, /does not process payments/i);
+    assert.ok(reply.includes("https://hulu-market.vercel.app"));
+  });
+
+  await test("Frontend contains zero references to TELEGRAM_BOT_TOKEN", () => {
+    const frontendDir = path.resolve("..", "frontend");
+    const envFiles = [".env", ".env.local", ".env.example"].filter((f) =>
+      fs.existsSync(path.join(frontendDir, f))
+    );
+    for (const f of envFiles) {
+      const txt = fs.readFileSync(path.join(frontendDir, f), "utf8");
+      assert.ok(!txt.includes("TELEGRAM_BOT_TOKEN"), `${f} must not contain TELEGRAM_BOT_TOKEN`);
+    }
+  });
+
+  console.log(`\nTelegram Marketing Bot Phase 1 Tests: ${passed} passed, ${failed} failed.`);
+  if (failed > 0) process.exit(1);
+}
+
+run().catch((err) => {
+  console.error("Fatal test error:", err);
+  process.exit(1);
+});
