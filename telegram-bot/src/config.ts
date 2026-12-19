@@ -4,6 +4,7 @@ export interface BotConfig {
   botToken: string;
   websiteBaseUrl: string;
   logoUrl: string;
+  miniAppUrl?: string;
   pollTimeoutSeconds: number;
 }
 
@@ -52,10 +53,16 @@ export function loadBotConfig(env: NodeJS.ProcessEnv = process.env): BotConfig {
     "TELEGRAM_BOT_LOGO_URL"
   );
 
+  const rawMiniAppUrl = (env.TELEGRAM_MINI_APP_URL || "").trim();
+  const miniAppUrl = rawMiniAppUrl
+    ? normalizeHttpsUrl(rawMiniAppUrl, rawMiniAppUrl, "TELEGRAM_MINI_APP_URL")
+    : undefined;
+
   return {
     botToken,
     websiteBaseUrl,
     logoUrl,
+    miniAppUrl,
     pollTimeoutSeconds: parsePollTimeout(env.TELEGRAM_POLL_TIMEOUT_SECONDS),
   };
 }

@@ -4,6 +4,7 @@ export interface InlineKeyboardButton {
   text: string;
   url?: string;
   callback_data?: string;
+  web_app?: { url: string };
 }
 
 export interface ReplyKeyboardButton {
@@ -98,6 +99,16 @@ export class TelegramApiClient {
 
   async setMyShortDescription(shortDescription: string): Promise<boolean> {
     return this.call("setMyShortDescription", { short_description: shortDescription });
+  }
+
+  async setChatMenuButton(miniAppUrl: string, text = "Open Hulu Market"): Promise<boolean> {
+    return this.call("setChatMenuButton", {
+      menu_button: {
+        type: "web_app",
+        text,
+        web_app: { url: miniAppUrl },
+      },
+    });
   }
 
   async getUpdates(offset: number, timeoutSeconds: number, signal?: AbortSignal): Promise<TelegramUpdate[]> {

@@ -201,7 +201,44 @@ async function run() {
     }
   });
 
-  console.log(`\nTelegram Marketing Bot Phase 1 Tests: ${passed} passed, ${failed} failed.`);
+  await test("Mini App URL configures setChatMenuButton and inline web_app launch button", async () => {
+    const { api, calls } = createMockApi();
+    const miniAppConfig = loadBotConfig({
+      TELEGRAM_BOT_TOKEN: "123456:TEST_TOKEN_ABCDEF1234567890",
+      WEBSITE_BASE_URL: "https://hulu-market.vercel.app",
+      TELEGRAM_BOT_LOGO_URL: "https://hulu-market.vercel.app/logo.png",
+      TELEGRAM_MINI_APP_URL: "https://hulu-market-mini-app.vercel.app",
+    });
+
+    const bot = new HuluMarketingBot(api, miniAppConfig);
+    await bot.syncTelegramProfile();
+
+    const menuBtnCall = calls.find((c) => c.method === "setChatMenuButton");
+    assert.ok(menuBtnCall, "Expected setChatMenuButton call");
+    const menuBtn = menuBtnCall.body.menu_button as {
+      type: string;
+      text: string;
+      web_app?: { url: string };
+    };
+    assert.equal(menuBtn.type, "web_app");
+    assert.equal(menuBtn.web_app?.url, "https://hulu-market-mini-app.vercel.app");
+
+    await bot.handleUpdate({
+      update_id: 8,
+      message: { message_id: 16, chat: { id: 100, type: "private" }, text: "/start" },
+    });
+
+    const photoCall = calls.find((c) => c.method === "sendPhoto");
+    assert.ok(photoCall);
+    const inlineRows = (
+      photoCall.body.reply_markup as {
+        inline_keyboard: Array<Array<{ text: string; web_app?: { url: string } }>>;
+      }
+    ).inline_keyboard;
+    assert.equal(inlineRows[0][0].web_app?.url, "https://hulu-market-mini-app.vercel.app");
+  });
+
+  console.log(`\nTelegram Marketing Bot Phase 1+2 Tests: ${passed} passed, ${failed} failed.`);
   if (failed > 0) process.exit(1);
 }
 
