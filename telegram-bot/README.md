@@ -40,13 +40,14 @@ No persistent server or long polling is used by these function routes.
 ### 1. Create and configure the project
 
 1. In Vercel, import this repository as a **new, separate project**. Set **Root Directory** to `telegram-bot` and do not change the website or Mini App projects.
-2. In the new project's **Settings → Environment Variables**, add these values for Production (and Preview if you intend to use Preview deployments):
+2. In **Settings → General**, set **Framework Preset** to **Other**. The bot's `vercel.json` sets the Build Command to empty and the Output Directory to `public`; `public/index.html` provides a minimal project landing page. Vercel separately discovers and builds the Node.js functions in `api/`. Do not replace the Output Directory with another path or run `npm run build` as the Vercel Build Command.
+3. In the new project's **Settings → Environment Variables**, add these values for Production (and Preview if you intend to use Preview deployments):
    - `TELEGRAM_BOT_TOKEN` — the private token from BotFather.
    - `TELEGRAM_WEBHOOK_SECRET` — a private 1–256 character value containing only letters, numbers, `_` or `-`. Use the same value in the local PowerShell session when registering the webhook.
    - `WEBSITE_BASE_URL` — `https://hulu-market.vercel.app`.
    - `TELEGRAM_MINI_APP_URL` — `https://telegram-mini-app-rosy-seven.vercel.app/`.
-3. Keep all four values server-side. Never add a `NEXT_PUBLIC_` prefix, commit them, or paste them in logs or source files.
-4. Deploy the project from Vercel, or use these PowerShell commands after configuring the project in the dashboard:
+4. Keep all four values server-side. Never add a `NEXT_PUBLIC_` prefix, commit them, or paste them in logs or source files.
+5. Deploy the project from Vercel, or use these PowerShell commands after configuring the project in the dashboard:
    ```powershell
    Set-Location .\telegram-bot
    npx vercel login
@@ -107,6 +108,7 @@ Telegram webhooks are delivered at least once. This initial Vercel implementatio
 - **Vercel says webhook is not configured:** verify that all four required environment variables are set for Production and redeploy.
 - **Telegram reports a recent webhook error:** inspect Vercel function logs for the timestamp. The function logs only a generic processing error, not request payloads or credentials; check that Telegram API calls can complete and retry with `/start`.
 - **A deployment uses the wrong project or route returns 404:** confirm the separate Vercel project's Root Directory is `telegram-bot`, then redeploy.
+- **`STATIC_BUILD_NO_OUT_DIR` still appears:** confirm the deployment uses the latest commit containing `telegram-bot/public/index.html` and `telegram-bot/vercel.json`, and the separate bot project's Root Directory is exactly `telegram-bot` (not the repository root or `frontend`). If it still fails, the deployment is using a different root or an older commit; correct the project settings or redeploy the latest commit.
 - **Do not start `npm start` or another polling worker with this token.** The polling process calls `deleteWebhook` and conflicts with Vercel webhook delivery.
 
 ## Deploy as a persistent Render worker
