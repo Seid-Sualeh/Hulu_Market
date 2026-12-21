@@ -55,8 +55,8 @@ export function buildAboutMessage(urls: VerifiedWebsiteUrls): string {
     "<b>Highlights:</b>",
     "• Curated Marketplace categories",
     "• Dedicated Help Center for buyers and sellers",
-    "• Official web platform with dark & gold (#D4AF37) experience",
-    "",
+   
+  
     `🔗 Visit us online: ${urls.home}`,
   ].join("\n");
 }
