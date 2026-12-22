@@ -30,6 +30,16 @@ export type AcademyCategory = (typeof ACADEMY_CATEGORIES)[number];
 export type PreviewCourseLevel = "Beginner" | "Intermediate" | "Advanced";
 export type PreviewCourseStatus = "Active" | "Inactive";
 
+export type PhaseIconKey = "globe" | "code" | "layout" | "server" | "rocket";
+
+export interface PreviewCoursePhase {
+  phaseNumber: number;
+  title: string;
+  shortDescription: string;
+  iconKey: PhaseIconKey;
+  topics: string[];
+}
+
 export type CourseArtworkVariant =
   | "web"
   | "fullstack"
@@ -47,6 +57,7 @@ export type CourseArtworkVariant =
 
 export interface PreviewCourseItem {
   id: string;
+  slug?: string;
   title: string;
   category: AcademyCategory;
   shortDescription: string;
@@ -58,6 +69,7 @@ export interface PreviewCourseItem {
   status: PreviewCourseStatus;
   artworkVariant: CourseArtworkVariant;
   summary: string;
+  phases?: PreviewCoursePhase[];
 }
 
 export const PREVIEW_COURSES: PreviewCourseItem[] = [
@@ -79,19 +91,92 @@ export const PREVIEW_COURSES: PreviewCourseItem[] = [
   },
   {
     id: "preview-fullstack-web-dev",
-    title: "Full-Stack Web Application Engineering",
+    slug: "full-stack-web-development",
+    title: "Fullstack Web Application Development",
     category: "Full-Stack Development",
     shortDescription:
       "Design complete web platforms from frontend UI to REST APIs and relational database persistence.",
     instructorPlaceholder: "Instructor TBA · Engineering Track",
     level: "Intermediate",
     language: "English",
-    phasesCount: 6,
+    phasesCount: 5,
     duration: "6 Months",
     status: "Active",
     artworkVariant: "fullstack",
     summary:
-      "End-to-end engineering track covering TypeScript, modern React, server architecture, and deployment readiness.",
+      "Follow a structured path from web foundations to full-stack applications, using HTML, CSS, Bootstrap, JavaScript, Node.js, Express, MySQL, and React.",
+    phases: [
+      {
+        phaseNumber: 1,
+        title: "Building Static Websites with HTML, CSS & Bootstrap",
+        shortDescription:
+          "Learn how web pages are structured with HTML, styled with CSS, and built faster with Bootstrap. Get familiar with VS Code and browser developer tools along the way.",
+        iconKey: "globe",
+        topics: [
+          "How the Web Works",
+          "HTML Fundamentals",
+          "CSS Fundamentals",
+          "Bootstrap Framework",
+          "VS Code and Browser Developer Tools",
+        ],
+      },
+      {
+        phaseNumber: 2,
+        title: "Learn Coding with JavaScript",
+        shortDescription:
+          "Build JavaScript foundations and learn to add dynamic behavior to websites with modern language features and browser APIs.",
+        iconKey: "code",
+        topics: [
+          "JavaScript Fundamentals",
+          "Variables and Data Types",
+          "Functions and Events",
+          "DOM Manipulation",
+          "Modern JavaScript Syntax",
+        ],
+      },
+      {
+        phaseNumber: 3,
+        title: "Node, Express, MySQL and React.js",
+        shortDescription:
+          "Explore the technologies used to build full-stack applications, from React interfaces and Node.js services to Express APIs and MySQL data.",
+        iconKey: "server",
+        topics: [
+          "Node.js Fundamentals",
+          "Express.js",
+          "MySQL Database Basics",
+          "React.js Fundamentals",
+          "Connecting Frontend and Backend",
+        ],
+      },
+      {
+        phaseNumber: 4,
+        title: "The Project Phase: Building Full-Stack Applications",
+        shortDescription:
+          "Bring frontend and backend skills together in practical applications, planning features and integrating the pieces into a complete project.",
+        iconKey: "layout",
+        topics: [
+          "Project Planning",
+          "Frontend Application",
+          "Backend API",
+          "Database Integration",
+          "Testing and Deployment",
+        ],
+      },
+      {
+        phaseNumber: 5,
+        title: "Abe Garage Project: Auto Repair Shop Application",
+        shortDescription:
+          "Build a full-stack application for an auto repair shop to organize staff, customers, orders, and services, then prepare the project for deployment.",
+        iconKey: "rocket",
+        topics: [
+          "Auto Repair Shop Requirements",
+          "Staff and Customer Management",
+          "Orders and Services",
+          "Full-Stack Project Build",
+          "Application Deployment",
+        ],
+      },
+    ],
   },
   {
     id: "preview-mobile-app-dev",
@@ -288,4 +373,8 @@ export function filterPreviewCourses(
       course.shortDescription.toLowerCase().includes(q)
     );
   });
+}
+
+export function getPreviewCourseBySlug(slug: string): PreviewCourseItem | undefined {
+  return PREVIEW_COURSES.find((course) => course.slug === slug);
 }

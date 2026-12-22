@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { Clock, Globe2, Layers, UserCheck } from "lucide-react";
 import CourseArtwork from "./CourseArtwork";
 import type { PreviewCourseItem } from "./previewCourses";
@@ -13,12 +14,8 @@ interface CourseCardProps {
 export default function CourseCard({ course, onSelect }: CourseCardProps) {
   const isActive = course.status === "Active";
 
-  return (
-    <button
-      type="button"
-      onClick={() => onSelect(course)}
-      className="group flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-left shadow-[0_2px_12px_rgba(11,15,23,0.05)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#D4AF37] hover:shadow-[0_12px_28px_rgba(11,15,23,0.12)] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
-    >
+  const cardContent = (
+    <>
       {/* Original Cover Illustration + Status Overlay */}
       <div className="relative w-full">
         <CourseArtwork variant={course.artworkVariant} />
@@ -76,6 +73,27 @@ export default function CourseCard({ course, onSelect }: CourseCardProps) {
           </div>
         </div>
       </div>
+    </>
+  );
+
+  const cardClassName =
+    "group flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-left shadow-[0_2px_12px_rgba(11,15,23,0.05)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#D4AF37] hover:shadow-[0_12px_28px_rgba(11,15,23,0.12)] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]";
+
+  if (course.slug) {
+    return (
+      <Link href={`/educational-videos/${course.slug}`} className={cardClassName}>
+        {cardContent}
+      </Link>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(course)}
+      className={cardClassName}
+    >
+      {cardContent}
     </button>
   );
 }

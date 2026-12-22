@@ -5,6 +5,7 @@ import {
   ACADEMY_CATEGORIES,
   PREVIEW_COURSES,
   filterPreviewCourses,
+  getPreviewCourseBySlug,
 } from "./previewCourses.ts";
 
 let passed = 0;
@@ -44,11 +45,31 @@ test("Category + unmatched query returns empty list for empty state", () => {
   assert.equal(empty.length, 0);
 });
 
+test("Full-Stack Web Development routes to its five reference phases", () => {
+  const course = getPreviewCourseBySlug("full-stack-web-development");
+  assert.ok(course);
+  assert.equal(course.title, "Fullstack Web Application Development");
+  assert.equal(course.phasesCount, 5);
+  assert.equal(course.phases?.length, 5);
+  assert.deepEqual(
+    course.phases?.map((phase) => phase.phaseNumber),
+    [1, 2, 3, 4, 5]
+  );
+  assert.ok(
+    fs.existsSync(path.resolve("app/educational-videos/[slug]/page.tsx")),
+    "Expected the course phase route"
+  );
+});
+
 test("Academy components contain no fake checkout, payment, or enrollment actions", () => {
   const files = [
     "CourseCataloguePreview.tsx",
     "CourseCard.tsx",
     "CoursePreviewModal.tsx",
+    "CourseOverview.tsx",
+    "CourseHeader.tsx",
+    "CoursePhaseList.tsx",
+    "CoursePhaseCard.tsx",
     "previewCourses.ts",
   ];
   for (const file of files) {
