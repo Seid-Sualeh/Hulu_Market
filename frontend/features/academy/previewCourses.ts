@@ -32,12 +32,26 @@ export type PreviewCourseStatus = "Active" | "Inactive";
 
 export type PhaseIconKey = "globe" | "code" | "layout" | "server" | "rocket";
 
+export interface PreviewCourseTopic {
+  title: string;
+  videoUrls: string[];
+  notesUrl: string;
+}
+
 export interface PreviewCoursePhase {
   phaseNumber: number;
   title: string;
   shortDescription: string;
   iconKey: PhaseIconKey;
-  topics: string[];
+  topics: PreviewCourseTopic[];
+}
+
+function createPreviewTopics(titles: string[]): PreviewCourseTopic[] {
+  return titles.map((title) => ({
+    title,
+    videoUrls: [],
+    notesUrl: "",
+  }));
 }
 
 export type CourseArtworkVariant =
@@ -112,13 +126,13 @@ export const PREVIEW_COURSES: PreviewCourseItem[] = [
         shortDescription:
           "Learn how web pages are structured with HTML, styled with CSS, and built faster with Bootstrap. Get familiar with VS Code and browser developer tools along the way.",
         iconKey: "globe",
-        topics: [
+        topics: createPreviewTopics([
           "How the Web Works",
           "HTML Fundamentals",
           "CSS Fundamentals",
           "Bootstrap Framework",
           "VS Code and Browser Developer Tools",
-        ],
+        ]),
       },
       {
         phaseNumber: 2,
@@ -126,13 +140,13 @@ export const PREVIEW_COURSES: PreviewCourseItem[] = [
         shortDescription:
           "Build JavaScript foundations and learn to add dynamic behavior to websites with modern language features and browser APIs.",
         iconKey: "code",
-        topics: [
+        topics: createPreviewTopics([
           "JavaScript Fundamentals",
           "Variables and Data Types",
           "Functions and Events",
           "DOM Manipulation",
           "Modern JavaScript Syntax",
-        ],
+        ]),
       },
       {
         phaseNumber: 3,
@@ -140,13 +154,13 @@ export const PREVIEW_COURSES: PreviewCourseItem[] = [
         shortDescription:
           "Explore the technologies used to build full-stack applications, from React interfaces and Node.js services to Express APIs and MySQL data.",
         iconKey: "server",
-        topics: [
+        topics: createPreviewTopics([
           "Node.js Fundamentals",
           "Express.js",
           "MySQL Database Basics",
           "React.js Fundamentals",
           "Connecting Frontend and Backend",
-        ],
+        ]),
       },
       {
         phaseNumber: 4,
@@ -154,13 +168,13 @@ export const PREVIEW_COURSES: PreviewCourseItem[] = [
         shortDescription:
           "Bring frontend and backend skills together in practical applications, planning features and integrating the pieces into a complete project.",
         iconKey: "layout",
-        topics: [
+        topics: createPreviewTopics([
           "Project Planning",
           "Frontend Application",
           "Backend API",
           "Database Integration",
           "Testing and Deployment",
-        ],
+        ]),
       },
       {
         phaseNumber: 5,
@@ -168,13 +182,13 @@ export const PREVIEW_COURSES: PreviewCourseItem[] = [
         shortDescription:
           "Build a full-stack application for an auto repair shop to organize staff, customers, orders, and services, then prepare the project for deployment.",
         iconKey: "rocket",
-        topics: [
+        topics: createPreviewTopics([
           "Auto Repair Shop Requirements",
           "Staff and Customer Management",
           "Orders and Services",
           "Full-Stack Project Build",
           "Application Deployment",
-        ],
+        ]),
       },
     ],
   },

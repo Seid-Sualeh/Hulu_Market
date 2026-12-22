@@ -55,9 +55,23 @@ test("Full-Stack Web Development routes to its five reference phases", () => {
     course.phases?.map((phase) => phase.phaseNumber),
     [1, 2, 3, 4, 5]
   );
+  for (const phase of course.phases ?? []) {
+    for (const topic of phase.topics) {
+      assert.equal(typeof topic.title, "string");
+      assert.ok(!("weekScheduleUrl" in topic));
+      assert.deepEqual(topic.videoUrls, []);
+      assert.equal(topic.notesUrl, "");
+    }
+  }
   assert.ok(
     fs.existsSync(path.resolve("app/educational-videos/[slug]/page.tsx")),
     "Expected the course phase route"
+  );
+  assert.ok(
+    fs.existsSync(
+      path.resolve("app/educational-videos/[slug]/phases/[phaseNumber]/page.tsx")
+    ),
+    "Expected the course topic route"
   );
 });
 
@@ -70,6 +84,8 @@ test("Academy components contain no fake checkout, payment, or enrollment action
     "CourseHeader.tsx",
     "CoursePhaseList.tsx",
     "CoursePhaseCard.tsx",
+    "CourseTopicOverview.tsx",
+    "CoursePhaseIcon.tsx",
     "previewCourses.ts",
   ];
   for (const file of files) {
@@ -78,6 +94,13 @@ test("Academy components contain no fake checkout, payment, or enrollment action
       assert.ok(!content.includes(forbidden), `${file} must not include ${forbidden}`);
     }
   }
+  const topicPage = fs.readFileSync(
+    path.resolve("features/academy/CourseTopicOverview.tsx"),
+    "utf8"
+  );
+  assert.ok(topicPage.includes("Video link placeholder"));
+  assert.ok(topicPage.includes("Notes link placeholder"));
+  assert.ok(!topicPage.includes("Week schedule"));
 });
 
 console.log(`\nHulu Market Academy Phase 1B Tests: ${passed} passed, ${failed} failed.`);
