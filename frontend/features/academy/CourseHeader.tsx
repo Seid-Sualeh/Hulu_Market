@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { ArrowLeft, Smartphone } from "lucide-react";
+import { ArrowLeft, Layers } from "lucide-react";
 import CourseIntroduction from "./CourseIntroduction";
 import type { PreviewCourseItem } from "./previewCourses";
 
@@ -16,19 +16,19 @@ export default function CourseHeader({ course }: CourseHeaderProps) {
       <nav aria-label="Course navigation">
         <Link
           href="/educational-videos"
-          className="inline-flex items-center gap-2 rounded-lg px-1 py-1 text-sm font-medium text-slate-600 transition hover:text-[#0B0F17] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
+          className="inline-flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm font-medium text-slate-400 transition hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
         >
           <ArrowLeft size={14} />
           <span>All courses</span>
         </Link>
       </nav>
 
-      <header className="flex items-start gap-4 px-1">
-        <div className="grid size-12 shrink-0 place-items-center rounded-full bg-[#F7F0FF] text-[#D97706] sm:size-14">
-          <Smartphone size={25} strokeWidth={2.2} />
+      <header className="flex flex-col items-start gap-4 border-b border-[#263342] pb-6 px-1 sm:flex-row">
+        <div className="grid size-14 shrink-0 place-items-center rounded-2xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 text-[#D4AF37] sm:size-16">
+          <Layers size={28} strokeWidth={2} />
         </div>
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold leading-tight tracking-tight text-[#0B0F17] md:text-4xl">
+          <h1 className="text-2xl font-bold leading-tight tracking-tight text-white sm:text-3xl">
             {course.title}
           </h1>
           <CourseIntroduction course={course} />

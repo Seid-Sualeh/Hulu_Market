@@ -114,7 +114,7 @@ export const PREVIEW_COURSES: PreviewCourseItem[] = [
   {
     id: "preview-fullstack-web-dev",
     slug: "full-stack-web-development",
-    title: "Fullstack Web Application Development",
+    title: "Full-Stack Web Development",
     category: "Full-Stack Development",
     shortDescription:
       "Design complete web platforms from frontend UI to REST APIs and relational database persistence.",

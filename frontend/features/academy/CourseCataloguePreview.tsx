@@ -22,6 +22,7 @@ import {
   type AcademyCategory,
   type PreviewCourseItem,
 } from "./previewCourses";
+import AcademyPageShell from "./AcademyPageShell";
 
 export default function CourseCataloguePreview() {
   const [selectedCategory, setSelectedCategory] = useState<"All" | AcademyCategory>("All");
@@ -41,9 +42,9 @@ export default function CourseCataloguePreview() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 pb-20">
+    <AcademyPageShell className="space-y-6">
       {/* A. Academy Header */}
-      <header className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#0B0F17] px-4 py-4 sm:px-6 shadow-lg">
+      <header className="flex flex-col gap-3 rounded-2xl border border-[#263342] bg-[#0B0F17] px-4 py-4 shadow-lg sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#D4AF37]">
@@ -87,7 +88,7 @@ export default function CourseCataloguePreview() {
       {/* B. Introduction Section */}
       <section
         aria-labelledby="academy-intro-heading"
-        className="relative overflow-hidden rounded-3xl border border-[#D4AF37]/30 bg-gradient-to-br from-[#0B0F17] via-[#111929] to-[#0B0F17] px-6 py-8 sm:px-10 sm:py-10 shadow-xl"
+        className="relative overflow-hidden rounded-2xl border border-[#263342] bg-gradient-to-br from-[#0B0F17] via-[#17212D] to-[#0B0F17] px-5 py-7 shadow-xl sm:px-8 sm:py-8"
       >
         <div
           aria-hidden="true"
@@ -106,12 +107,12 @@ export default function CourseCataloguePreview() {
 
           <h1
             id="academy-intro-heading"
-            className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white leading-tight"
+            className="text-3xl font-bold leading-tight tracking-tight text-white"
           >
             Hulu Market Academy
           </h1>
 
-          <p className="text-base sm:text-lg font-medium text-[#D4AF37]">
+          <p className="text-base font-semibold text-[#D4AF37]">
             Learn practical skills, develop your knowledge, and grow your future.
           </p>
 
@@ -126,7 +127,7 @@ export default function CourseCataloguePreview() {
       {/* C. Category Navigation & E. Search Bar */}
       <section
         aria-label="Course search and categories"
-        className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 shadow-sm space-y-4 text-[#0B0F17]"
+        className="space-y-4 rounded-2xl border border-[#263342] bg-[#17212D] p-4 shadow-sm sm:p-5"
       >
         <div className="flex flex-col sm:flex-row sm:items-center gap-3">
           <div className="relative flex-1">
@@ -143,14 +144,14 @@ export default function CourseCataloguePreview() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search courses by title or category (e.g., Full-Stack, SQL, Health)…"
-              className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] py-2.5 pl-10 pr-10 text-xs sm:text-sm text-[#0B0F17] placeholder:text-slate-400 focus:border-[#159B87] focus:bg-white focus:outline-none"
+              className="w-full rounded-xl border border-[#263342] bg-[#0B0F17] py-2.5 pl-10 pr-10 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#159B87] focus:outline-none focus:ring-2 focus:ring-[#159B87]/25"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
                 aria-label="Clear search text"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:bg-slate-200/60 hover:text-[#0B0F17]"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:bg-[#263342] hover:text-white"
               >
                 <X size={14} />
               </button>
@@ -161,7 +162,7 @@ export default function CourseCataloguePreview() {
             <button
               type="button"
               onClick={handleClearFilters}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:border-[#D4AF37] hover:text-[#0B0F17] transition shrink-0"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#263342] bg-[#0B0F17] px-3.5 py-2.5 text-xs font-semibold text-slate-300 transition hover:border-[#D4AF37] hover:text-[#D4AF37]"
             >
               <RotateCcw size={13} />
               <span>Clear Filters</span>
@@ -173,7 +174,7 @@ export default function CourseCataloguePreview() {
         <div
           role="tablist"
           aria-label="Course categories"
-          className="flex items-center gap-2 overflow-x-auto pb-1.5"
+          className="flex items-center gap-2 overflow-x-auto pb-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           <button
             type="button"
@@ -182,8 +183,8 @@ export default function CourseCataloguePreview() {
             onClick={() => setSelectedCategory("All")}
             className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
               selectedCategory === "All"
-                ? "bg-[#0B0F17] text-[#D4AF37] ring-1 ring-[#D4AF37]"
-                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                ? "bg-[#D4AF37] text-[#0B0F17] ring-1 ring-[#D4AF37]"
+                : "border border-[#263342] bg-[#0B0F17] text-slate-300 hover:border-[#159B87]/60 hover:text-white"
             }`}
           >
             All Courses ({PREVIEW_COURSES.length})
@@ -201,7 +202,7 @@ export default function CourseCataloguePreview() {
                 className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                   active
                     ? "bg-[#159B87] text-white shadow-sm"
-                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    : "border border-[#263342] bg-[#0B0F17] text-slate-300 hover:border-[#159B87]/60 hover:text-white"
                 }`}
               >
                 {category}
@@ -210,9 +211,9 @@ export default function CourseCataloguePreview() {
           })}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
           <span>
-            Showing <strong className="text-[#0B0F17]">{filteredCourses.length}</strong> of{" "}
+            Showing             <strong className="text-white">{filteredCourses.length}</strong> of{" "}
             {PREVIEW_COURSES.length} preview courses
             {selectedCategory !== "All" ? (
               <>
@@ -227,11 +228,11 @@ export default function CourseCataloguePreview() {
       {/* D. Course Cards Grid / Empty State */}
       <section aria-label="Educational courses catalogue">
         {filteredCourses.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-[#0B0F17] shadow-sm space-y-3">
+          <div className="space-y-3 rounded-2xl border border-[#263342] bg-[#17212D] p-10 text-center text-slate-100 shadow-sm">
             <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-[#D4AF37]/15 text-[#9A7B16]">
               <BookOpen size={22} />
             </div>
-            <h2 className="text-base font-bold text-[#0B0F17]">No matching courses found</h2>
+            <h2 className="text-lg font-bold text-white">No matching courses found</h2>
             <p className="mx-auto max-w-md text-xs sm:text-sm text-slate-500">
               Try adjusting your search keywords or selecting All Courses to explore every preview
               track in Hulu Market Academy.
@@ -239,7 +240,7 @@ export default function CourseCataloguePreview() {
             <button
               type="button"
               onClick={handleClearFilters}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B0F17] px-4 py-2 text-xs font-bold text-[#D4AF37] hover:bg-[#162033] transition"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4AF37]/50 bg-[#D4AF37] px-4 py-2 text-sm font-bold text-[#0B0F17] transition hover:bg-[#e3c04f]"
             >
               <RotateCcw size={13} />
               <span>Reset Search &amp; Category</span>
@@ -263,6 +264,6 @@ export default function CourseCataloguePreview() {
         course={selectedCourse}
         onClose={() => setSelectedCourse(null)}
       />
-    </div>
+    </AcademyPageShell>
   );
 }

@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import CoursePhaseIcon from "./CoursePhaseIcon";
+import AcademyPageShell from "./AcademyPageShell";
 import type { PreviewCourseItem, PreviewCoursePhase } from "./previewCourses";
 
 function ResourceAccordion({
@@ -20,8 +21,8 @@ function ResourceAccordion({
   children: ReactNode;
 }) {
   return (
-    <details className="group overflow-hidden rounded-lg border border-slate-200 bg-white">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 bg-[#F1F1F1] px-4 py-3 text-sm font-medium text-slate-700 marker:hidden">
+    <details className="group overflow-hidden rounded-xl border border-[#263342] bg-[#0B0F17]">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-slate-200 marker:hidden hover:bg-[#17212D] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#159B87]">
         <span className="inline-flex items-center gap-2">
           {icon}
           {title}
@@ -29,10 +30,10 @@ function ResourceAccordion({
         <ChevronDown
           aria-hidden="true"
           size={17}
-          className="shrink-0 transition-transform group-open:rotate-180"
+          className="shrink-0 text-slate-400 transition-transform duration-200 group-open:rotate-180"
         />
       </summary>
-      <div className="border-t border-slate-100 px-4 py-4">{children}</div>
+      <div className="border-t border-[#263342] px-4 py-4">{children}</div>
     </details>
   );
 }
@@ -73,11 +74,11 @@ export default function CourseTopicOverview({
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8 rounded-3xl bg-[#F7F7F7] p-4 pb-20 text-[#0B0F17] sm:space-y-10 sm:p-8">
+    <AcademyPageShell className="max-w-5xl space-y-8 sm:space-y-10">
       <nav aria-label="Course navigation">
         <Link
           href={courseHref}
-          className="inline-flex items-center gap-2 rounded-lg px-1 py-1 text-sm font-medium text-slate-600 transition hover:text-[#0B0F17] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
+          className="inline-flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm font-medium text-slate-400 transition hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
         >
           <ArrowLeft size={14} />
           <span>All phases</span>
@@ -85,14 +86,14 @@ export default function CourseTopicOverview({
       </nav>
 
       <header className="mx-auto max-w-3xl space-y-4 px-1 text-center">
-        <div className="mx-auto grid size-16 place-items-center rounded-full border-2 border-[#D4AF37]/60 bg-white">
+        <div className="mx-auto grid size-16 place-items-center rounded-2xl border border-[#D4AF37]/45 bg-[#17212D]">
           <CoursePhaseIcon iconKey={phase.iconKey} className="size-9" />
         </div>
-        <p className="text-xs font-semibold text-slate-500">{course.title}</p>
-        <h1 className="text-xl font-semibold leading-snug text-[#0B0F17] sm:text-2xl">
+        <p className="text-xs font-semibold uppercase tracking-wider text-[#38D4BC]">{course.title}</p>
+        <h1 className="text-2xl font-bold leading-snug text-white">
           Phase {phase.phaseNumber}: {phase.title}
         </h1>
-        <p className="text-sm leading-relaxed text-slate-600 sm:text-base">
+        <p className="text-sm leading-relaxed text-slate-400 sm:text-base">
           {phase.shortDescription}
         </p>
       </header>
@@ -104,22 +105,22 @@ export default function CourseTopicOverview({
         {phase.topics.map((topic, index) => (
           <details
             key={topic.title}
-            className="group overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
+            className="group overflow-hidden rounded-xl border border-[#263342] bg-[#17212D] shadow-sm open:border-[#D4AF37]/45"
             open={index === 0}
           >
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-4 bg-[#F8DDBB] px-5 py-4 text-sm font-semibold text-[#0B0F17] marker:hidden sm:px-7">
+            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 bg-[#17212D] px-5 py-4 text-sm font-semibold text-white marker:hidden transition hover:bg-[#1A2634] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#D4AF37] group-open:border-l-2 group-open:border-l-[#D4AF37] sm:px-7">
               <span>Topic {index + 1}: {topic.title}</span>
               <ChevronDown
                 aria-hidden="true"
                 size={18}
-                className="shrink-0 transition-transform group-open:rotate-180"
+                className="shrink-0 text-[#159B87] transition-transform duration-200 group-open:rotate-180"
               />
             </summary>
-            <div className="space-y-3 border-t border-slate-100 px-5 py-5 sm:px-7">
+            <div className="space-y-3 border-t border-[#263342] px-5 py-5 sm:px-7">
               <ResourceAccordion
                 title="Videos"
                 icon={
-                  <span className="grid size-5 place-items-center rounded bg-rose-500 text-white">
+                  <span className="grid size-6 place-items-center rounded-md bg-[#159B87] text-white">
                     <Play size={11} fill="currentColor" />
                   </span>
                 }
@@ -132,7 +133,7 @@ export default function CourseTopicOverview({
                           href={`/educational-videos/${courseSlug}/phases/${phase.phaseNumber}/topics/${index + 1}/videos/${videoIndex + 1}`}
                           className="inline-flex items-center gap-2 text-sm font-medium text-[#159B87] underline-offset-2 hover:underline"
                         >
-                          <span className="grid size-5 place-items-center rounded bg-rose-500 text-white">
+                          <span className="grid size-6 place-items-center rounded-md bg-[#159B87] text-white">
                             <Play size={11} fill="currentColor" />
                           </span>
                           {video.title}
@@ -141,12 +142,12 @@ export default function CourseTopicOverview({
                     ))}
                   </ul>
                 ) : (
-                  <div className="flex items-center gap-3 rounded-lg bg-[#F1F1F1] px-4 py-3">
-                    <span className="grid size-7 shrink-0 place-items-center rounded bg-rose-500 text-white">
+                  <div className="flex items-center gap-3 rounded-lg border border-[#263342] bg-[#0B0F17] px-4 py-3">
+                    <span className="grid size-7 shrink-0 place-items-center rounded-md bg-[#159B87] text-white">
                       <Play size={15} fill="currentColor" />
                     </span>
                     <div>
-                      <p className="text-sm font-medium text-slate-700">
+                      <p className="text-sm font-medium text-slate-200">
                         Video link placeholder
                       </p>
                       <p className="text-xs text-slate-400">
@@ -159,15 +160,15 @@ export default function CourseTopicOverview({
 
               <ResourceAccordion
                 title="Class notes"
-                icon={<FileText size={16} className="text-blue-500" />}
+                icon={<FileText size={16} className="text-[#D4AF37]" />}
               >
                 {topic.notesUrl.trim() ? (
                   resourceLink(topic.notesUrl, "Class notes")
                 ) : (
-                  <div className="flex items-center gap-3 rounded-lg bg-[#F1F1F1] px-4 py-3">
-                    <FileText size={19} className="shrink-0 text-blue-500" />
+                  <div className="flex items-center gap-3 rounded-lg border border-[#263342] bg-[#0B0F17] px-4 py-3">
+                    <FileText size={19} className="shrink-0 text-[#D4AF37]" />
                     <div>
-                      <p className="text-sm font-medium text-slate-700">
+                      <p className="text-sm font-medium text-slate-200">
                         Notes link placeholder
                       </p>
                       <p className="text-xs text-slate-400">
@@ -181,6 +182,6 @@ export default function CourseTopicOverview({
           </details>
         ))}
       </section>
-    </div>
+    </AcademyPageShell>
   );
 }

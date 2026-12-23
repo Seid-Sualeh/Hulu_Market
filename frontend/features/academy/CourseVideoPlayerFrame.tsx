@@ -11,9 +11,9 @@ export default function CourseVideoPlayerFrame({
   title,
 }: CourseVideoPlayerFrameProps) {
   return (
-    <div className="rounded-[26px] bg-[#F8DDBB] p-2 sm:p-3">
+    <div className="rounded-2xl border border-[#263342] bg-[#17212D] p-2 sm:p-3">
       <div className="w-full">
-        <div className="rounded-t-[18px] bg-white px-3 py-2 text-sm font-medium text-[#0B0F17]">
+        <div className="rounded-t-[14px] border-b border-[#263342] bg-[#0B0F17] px-3 py-3 text-sm font-semibold text-white">
           <span className="truncate">{title}</span>
         </div>
         <div className="aspect-video overflow-hidden rounded-b-[18px] bg-black">

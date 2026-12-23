@@ -49,7 +49,7 @@ test("Category + unmatched query returns empty list for empty state", () => {
 test("Full-Stack Web Development routes to its five reference phases", () => {
   const course = getPreviewCourseBySlug("full-stack-web-development");
   assert.ok(course);
-  assert.equal(course.title, "Fullstack Web Application Development");
+  assert.equal(course.title, "Full-Stack Web Development");
   assert.equal(course.phasesCount, 5);
   assert.equal(course.phases?.length, 5);
   assert.deepEqual(

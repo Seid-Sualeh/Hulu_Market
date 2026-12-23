@@ -11,7 +11,7 @@ const ICON_COLORS: Record<PhaseIconKey, string> = {
   globe: "text-[#D4AF37]",
   code: "text-[#159B87]",
   layout: "text-[#159B87]",
-  server: "text-[#3978A8]",
+  server: "text-[#159B87]",
   rocket: "text-[#D4AF37]",
 };
 

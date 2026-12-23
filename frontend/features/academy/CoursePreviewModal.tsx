@@ -36,7 +36,7 @@ export default function CoursePreviewModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg overflow-hidden rounded-2xl border border-[#D4AF37]/40 bg-white text-[#0B0F17] shadow-2xl"
+        className="w-full max-w-lg overflow-hidden rounded-2xl border border-[#263342] bg-[#17212D] text-slate-100 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Artwork Header */}
@@ -70,28 +70,28 @@ export default function CoursePreviewModal({
             </span>
           </div>
 
-          <h2 id="course-preview-title" className="text-xl font-extrabold text-[#0B0F17]">
+          <h2 id="course-preview-title" className="text-2xl font-bold text-white">
             {course.title}
           </h2>
 
-          <p className="text-sm leading-relaxed text-slate-600">{course.summary}</p>
+          <p className="text-sm leading-relaxed text-slate-300">{course.summary}</p>
 
-          <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 text-xs">
-            <div className="flex items-center gap-2 text-slate-700">
+          <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-[#263342] bg-[#0B0F17] p-3.5 text-sm sm:grid-cols-2">
+            <div className="flex items-center gap-2 text-slate-300">
               <UserCheck size={14} className="text-[#D4AF37] shrink-0" />
               <span className="truncate">{course.instructorPlaceholder}</span>
             </div>
-            <div className="flex items-center gap-2 text-slate-700">
+            <div className="flex items-center gap-2 text-slate-300">
               <Globe2 size={14} className="text-[#159B87] shrink-0" />
               <span>{course.language}</span>
             </div>
-            <div className="flex items-center gap-2 text-slate-700">
+            <div className="flex items-center gap-2 text-slate-300">
               <Layers size={14} className="text-[#159B87] shrink-0" />
               <span>
                 {course.phasesCount} Phases · {course.level}
               </span>
             </div>
-            <div className="flex items-center gap-2 text-slate-700">
+            <div className="flex items-center gap-2 text-slate-300">
               <Clock size={14} className="text-[#D4AF37] shrink-0" />
               <span>Duration: {course.duration}</span>
             </div>

@@ -14,7 +14,7 @@ export default function CourseIntroduction({ course }: CourseIntroductionProps) 
       <h2 id="course-intro-heading" className="sr-only">
         Course introduction
       </h2>
-      <p className="text-sm leading-relaxed text-slate-600 md:text-xl">
+      <p className="mt-3 max-w-3xl text-sm leading-relaxed text-slate-400 sm:text-base">
         {course.summary}
       </p>
     </section>
