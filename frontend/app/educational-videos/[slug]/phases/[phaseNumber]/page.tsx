@@ -18,5 +18,5 @@ export default async function CoursePhaseTopicsPage({
     notFound();
   }
 
-  return <CourseTopicOverview course={course} phase={phase} />;
+  return <CourseTopicOverview course={course} phase={phase} courseSlug={slug} />;
 }

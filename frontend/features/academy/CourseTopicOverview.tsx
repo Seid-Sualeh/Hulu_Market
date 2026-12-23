@@ -40,13 +40,15 @@ function ResourceAccordion({
 interface CourseTopicOverviewProps {
   course: PreviewCourseItem;
   phase: PreviewCoursePhase;
+  courseSlug: string;
 }
 
 export default function CourseTopicOverview({
   course,
   phase,
+  courseSlug,
 }: CourseTopicOverviewProps) {
-  const courseHref = `/educational-videos/${course.slug}`;
+  const courseHref = `/educational-videos/${courseSlug}`;
 
   const resourceLink = (url: string, label: string) => {
     if (!url.trim()) {
@@ -122,11 +124,19 @@ export default function CourseTopicOverview({
                   </span>
                 }
               >
-                {topic.videoUrls.length > 0 ? (
+                {topic.videos.length > 0 ? (
                   <ul className="space-y-2">
-                    {topic.videoUrls.map((url, videoIndex) => (
-                      <li key={`${url}-${videoIndex}`}>
-                        {resourceLink(url, `Video ${videoIndex + 1}`)}
+                    {topic.videos.map((video, videoIndex) => (
+                      <li key={`${topic.title}-${videoIndex}`}>
+                        <Link
+                          href={`/educational-videos/${courseSlug}/phases/${phase.phaseNumber}/topics/${index + 1}/videos/${videoIndex + 1}`}
+                          className="inline-flex items-center gap-2 text-sm font-medium text-[#159B87] underline-offset-2 hover:underline"
+                        >
+                          <span className="grid size-5 place-items-center rounded bg-rose-500 text-white">
+                            <Play size={11} fill="currentColor" />
+                          </span>
+                          {video.title}
+                        </Link>
                       </li>
                     ))}
                   </ul>

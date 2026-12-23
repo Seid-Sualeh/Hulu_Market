@@ -30,11 +30,16 @@ export type AcademyCategory = (typeof ACADEMY_CATEGORIES)[number];
 export type PreviewCourseLevel = "Beginner" | "Intermediate" | "Advanced";
 export type PreviewCourseStatus = "Active" | "Inactive";
 
+export interface PreviewCourseVideo {
+  title: string;
+  url: string;
+}
+
 export type PhaseIconKey = "globe" | "code" | "layout" | "server" | "rocket";
 
 export interface PreviewCourseTopic {
   title: string;
-  videoUrls: string[];
+  videos: PreviewCourseVideo[];
   notesUrl: string;
 }
 
@@ -46,10 +51,13 @@ export interface PreviewCoursePhase {
   topics: PreviewCourseTopic[];
 }
 
-function createPreviewTopics(titles: string[]): PreviewCourseTopic[] {
+function createPreviewTopics(
+  titles: string[],
+  videosByTopic: Record<string, PreviewCourseVideo[]> = {}
+): PreviewCourseTopic[] {
   return titles.map((title) => ({
     title,
-    videoUrls: [],
+    videos: videosByTopic[title] ?? [],
     notesUrl: "",
   }));
 }
@@ -132,7 +140,18 @@ export const PREVIEW_COURSES: PreviewCourseItem[] = [
           "CSS Fundamentals",
           "Bootstrap Framework",
           "VS Code and Browser Developer Tools",
-        ]),
+        ], {
+          "HTML Fundamentals": [
+            {
+              title: "Basic HTML Part 1",
+              url: "https://youtu.be/PPSSTZiWWB0?si=az3eRopun3SM03Am",
+            },
+            {
+              title: "Basic HTML Part 2",
+              url: "https://youtu.be/HKswQcYX0SA?si=w3um9jZVASUXwDel",
+            },
+          ],
+        }),
       },
       {
         phaseNumber: 2,

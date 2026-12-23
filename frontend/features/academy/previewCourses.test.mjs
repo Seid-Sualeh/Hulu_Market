@@ -7,6 +7,7 @@ import {
   filterPreviewCourses,
   getPreviewCourseBySlug,
 } from "./previewCourses.ts";
+import { resolveCourseVideoSource } from "./courseVideoSource.ts";
 
 let passed = 0;
 let failed = 0;
@@ -55,11 +56,26 @@ test("Full-Stack Web Development routes to its five reference phases", () => {
     course.phases?.map((phase) => phase.phaseNumber),
     [1, 2, 3, 4, 5]
   );
+  const htmlFundamentalsVideos = [
+    {
+      title: "Basic HTML Part 1",
+      url: "https://youtu.be/PPSSTZiWWB0?si=az3eRopun3SM03Am",
+    },
+    {
+      title: "Basic HTML Part 2",
+      url: "https://youtu.be/HKswQcYX0SA?si=w3um9jZVASUXwDel",
+    },
+  ];
   for (const phase of course.phases ?? []) {
     for (const topic of phase.topics) {
       assert.equal(typeof topic.title, "string");
       assert.ok(!("weekScheduleUrl" in topic));
-      assert.deepEqual(topic.videoUrls, []);
+      assert.deepEqual(
+        topic.videos,
+        phase.phaseNumber === 1 && topic.title === "HTML Fundamentals"
+          ? htmlFundamentalsVideos
+          : []
+      );
       assert.equal(topic.notesUrl, "");
     }
   }
@@ -72,6 +88,32 @@ test("Full-Stack Web Development routes to its five reference phases", () => {
       path.resolve("app/educational-videos/[slug]/phases/[phaseNumber]/page.tsx")
     ),
     "Expected the course topic route"
+  );
+  assert.ok(
+    fs.existsSync(
+      path.resolve(
+        "app/educational-videos/[slug]/phases/[phaseNumber]/topics/[topicNumber]/videos/[videoNumber]/page.tsx"
+      )
+    ),
+    "Expected the course video player route"
+  );
+});
+
+test("Course video URLs resolve to safe player sources", () => {
+  assert.deepEqual(
+    resolveCourseVideoSource("https://youtu.be/abcdefghijk"),
+    {
+      kind: "youtube",
+      src: "https://www.youtube-nocookie.com/embed/abcdefghijk",
+    }
+  );
+  assert.equal(
+    resolveCourseVideoSource("https://cdn.example.com/lesson.mp4")?.kind,
+    "file"
+  );
+  assert.equal(
+    resolveCourseVideoSource("javascript:alert(1)"),
+    null
   );
 });
 
@@ -86,6 +128,7 @@ test("Academy components contain no fake checkout, payment, or enrollment action
     "CoursePhaseCard.tsx",
     "CourseTopicOverview.tsx",
     "CoursePhaseIcon.tsx",
+    "CourseTopicVideoPlayer.tsx",
     "previewCourses.ts",
   ];
   for (const file of files) {
