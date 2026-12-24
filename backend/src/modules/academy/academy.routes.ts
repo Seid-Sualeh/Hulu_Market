@@ -1,9 +1,15 @@
 import { Router, type Request, type Response } from "express";
+import multer from "multer";
+import path from "path";
+import fs from "fs";
+import crypto from "crypto";
 import {
   authenticateToken,
   requireAdmin,
   requireApprovedInstructor,
 } from "../../middleware/auth.js";
+import { digitalFileUploadLimiter } from "../digital-products/digitalFiles.routes.js";
+import { getMaxFileSizeLimit } from "../digital-products/digitalFileValidator.service.js";
 import {
   AcademyServiceError,
   approveInstructorApplication,
@@ -15,7 +21,59 @@ import {
   submitInstructorApplication,
   suspendInstructorProfile,
 } from "./academy.service.js";
+import {
+  createDraftCourse,
+  createPhase,
+  createTopic,
+  createVideo,
+  deleteDraftCourse,
+  deleteLearningResource,
+  deletePhase,
+  deleteTopic,
+  deleteVideo,
+  getOwnedCourseDetails,
+  listInstructorCourses,
+  reorderPhases,
+  reorderTopics,
+  reorderVideos,
+  updateDraftCourse,
+  updatePhase,
+  updateTopic,
+  updateVideo,
+  uploadLearningResource,
+} from "./academyCourses.service.js";
 import { ACADEMY_EXPERTISE_CATEGORIES } from "./academy.types.js";
+
+const tempUploadDir = path.resolve("storage/tmp_uploads");
+if (!fs.existsSync(tempUploadDir)) {
+  fs.mkdirSync(tempUploadDir, { recursive: true, mode: 0o700 });
+}
+
+const resourceUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, tempUploadDir),
+    filename: (_req, _file, cb) => {
+      cb(null, `acad_${crypto.randomBytes(20).toString("hex")}.tmp`);
+    },
+  }),
+  limits: {
+    fileSize: getMaxFileSizeLimit(),
+    files: 1,
+  },
+});
+
+async function safeUnlink(filePath?: string): Promise<void> {
+  if (filePath && fs.existsSync(filePath)) {
+    try {
+      await fs.promises.unlink(filePath);
+    } catch {}
+  }
+}
+
+function parsePositiveId(raw: unknown): number | null {
+  const num = parseInt(String(raw ?? ""), 10);
+  return Number.isInteger(num) && num > 0 ? num : null;
+}
 
 export const academyRouter = Router();
 
@@ -235,6 +293,456 @@ academyRouter.get(
       res.json({ success: true, logs });
     } catch (err) {
       handleAcademyError(res, err, "AdminAuditLogs");
+    }
+  }
+);
+
+// ============================================================================
+// PHASE 2: INSTRUCTOR COURSE AUTHORING & CURRICULUM MANAGEMENT
+// All endpoints require authenticateToken + requireApprovedInstructor
+// ============================================================================
+
+academyRouter.post(
+  "/instructor/courses",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const course = await createDraftCourse(req.user!.id, (req.body || {}) as Record<string, unknown>);
+      res.status(201).json({ success: true, course });
+    } catch (err) {
+      handleAcademyError(res, err, "CreateCourse");
+    }
+  }
+);
+
+academyRouter.get(
+  "/instructor/courses",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courses = await listInstructorCourses(req.user!.id);
+      res.json({ success: true, courses });
+    } catch (err) {
+      handleAcademyError(res, err, "ListCourses");
+    }
+  }
+);
+
+academyRouter.get(
+  "/instructor/courses/:courseId",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      if (!courseId) {
+        res.status(400).json({ success: false, error: "Invalid course ID." });
+        return;
+      }
+      const course = await getOwnedCourseDetails(courseId, req.user!.id);
+      res.json({ success: true, course });
+    } catch (err) {
+      handleAcademyError(res, err, "GetCourse");
+    }
+  }
+);
+
+academyRouter.patch(
+  "/instructor/courses/:courseId",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      if (!courseId) {
+        res.status(400).json({ success: false, error: "Invalid course ID." });
+        return;
+      }
+      const course = await updateDraftCourse(
+        courseId,
+        req.user!.id,
+        (req.body || {}) as Record<string, unknown>
+      );
+      res.json({ success: true, course });
+    } catch (err) {
+      handleAcademyError(res, err, "UpdateCourse");
+    }
+  }
+);
+
+academyRouter.delete(
+  "/instructor/courses/:courseId",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      if (!courseId) {
+        res.status(400).json({ success: false, error: "Invalid course ID." });
+        return;
+      }
+      await deleteDraftCourse(courseId, req.user!.id);
+      res.json({ success: true, message: "Draft course deleted." });
+    } catch (err) {
+      handleAcademyError(res, err, "DeleteCourse");
+    }
+  }
+);
+
+// Phases
+academyRouter.post(
+  "/instructor/courses/:courseId/phases",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      if (!courseId) {
+        res.status(400).json({ success: false, error: "Invalid course ID." });
+        return;
+      }
+      const phase = await createPhase(courseId, req.user!.id, (req.body || {}) as Record<string, unknown>);
+      res.status(201).json({ success: true, phase });
+    } catch (err) {
+      handleAcademyError(res, err, "CreatePhase");
+    }
+  }
+);
+
+academyRouter.patch(
+  "/instructor/courses/:courseId/phases/reorder",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      if (!courseId) {
+        res.status(400).json({ success: false, error: "Invalid course ID." });
+        return;
+      }
+      const orderedPhaseIds = Array.isArray(req.body?.orderedPhaseIds)
+        ? req.body.orderedPhaseIds.map(Number)
+        : [];
+      await reorderPhases(courseId, req.user!.id, orderedPhaseIds);
+      res.json({ success: true, message: "Phases reordered." });
+    } catch (err) {
+      handleAcademyError(res, err, "ReorderPhases");
+    }
+  }
+);
+
+academyRouter.patch(
+  "/instructor/courses/:courseId/phases/:phaseId",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      const phaseId = parsePositiveId(req.params.phaseId);
+      if (!courseId || !phaseId) {
+        res.status(400).json({ success: false, error: "Invalid course or phase ID." });
+        return;
+      }
+      const phase = await updatePhase(
+        courseId,
+        phaseId,
+        req.user!.id,
+        (req.body || {}) as Record<string, unknown>
+      );
+      res.json({ success: true, phase });
+    } catch (err) {
+      handleAcademyError(res, err, "UpdatePhase");
+    }
+  }
+);
+
+academyRouter.delete(
+  "/instructor/courses/:courseId/phases/:phaseId",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      const phaseId = parsePositiveId(req.params.phaseId);
+      if (!courseId || !phaseId) {
+        res.status(400).json({ success: false, error: "Invalid course or phase ID." });
+        return;
+      }
+      await deletePhase(courseId, phaseId, req.user!.id);
+      res.json({ success: true, message: "Phase deleted." });
+    } catch (err) {
+      handleAcademyError(res, err, "DeletePhase");
+    }
+  }
+);
+
+// Topics
+academyRouter.post(
+  "/instructor/courses/:courseId/phases/:phaseId/topics",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      const phaseId = parsePositiveId(req.params.phaseId);
+      if (!courseId || !phaseId) {
+        res.status(400).json({ success: false, error: "Invalid course or phase ID." });
+        return;
+      }
+      const topic = await createTopic(
+        courseId,
+        phaseId,
+        req.user!.id,
+        (req.body || {}) as Record<string, unknown>
+      );
+      res.status(201).json({ success: true, topic });
+    } catch (err) {
+      handleAcademyError(res, err, "CreateTopic");
+    }
+  }
+);
+
+academyRouter.patch(
+  "/instructor/courses/:courseId/phases/:phaseId/topics/reorder",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      const phaseId = parsePositiveId(req.params.phaseId);
+      if (!courseId || !phaseId) {
+        res.status(400).json({ success: false, error: "Invalid course or phase ID." });
+        return;
+      }
+      const orderedTopicIds = Array.isArray(req.body?.orderedTopicIds)
+        ? req.body.orderedTopicIds.map(Number)
+        : [];
+      await reorderTopics(courseId, phaseId, req.user!.id, orderedTopicIds);
+      res.json({ success: true, message: "Topics reordered." });
+    } catch (err) {
+      handleAcademyError(res, err, "ReorderTopics");
+    }
+  }
+);
+
+academyRouter.patch(
+  "/instructor/courses/:courseId/topics/:topicId",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      const topicId = parsePositiveId(req.params.topicId);
+      if (!courseId || !topicId) {
+        res.status(400).json({ success: false, error: "Invalid course or topic ID." });
+        return;
+      }
+      const topic = await updateTopic(
+        courseId,
+        topicId,
+        req.user!.id,
+        (req.body || {}) as Record<string, unknown>
+      );
+      res.json({ success: true, topic });
+    } catch (err) {
+      handleAcademyError(res, err, "UpdateTopic");
+    }
+  }
+);
+
+academyRouter.delete(
+  "/instructor/courses/:courseId/topics/:topicId",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      const topicId = parsePositiveId(req.params.topicId);
+      if (!courseId || !topicId) {
+        res.status(400).json({ success: false, error: "Invalid course or topic ID." });
+        return;
+      }
+      await deleteTopic(courseId, topicId, req.user!.id);
+      res.json({ success: true, message: "Topic deleted." });
+    } catch (err) {
+      handleAcademyError(res, err, "DeleteTopic");
+    }
+  }
+);
+
+// Videos (YouTube only)
+academyRouter.post(
+  "/instructor/courses/:courseId/topics/:topicId/videos",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      const topicId = parsePositiveId(req.params.topicId);
+      if (!courseId || !topicId) {
+        res.status(400).json({ success: false, error: "Invalid course or topic ID." });
+        return;
+      }
+      const video = await createVideo(
+        courseId,
+        topicId,
+        req.user!.id,
+        (req.body || {}) as Record<string, unknown>
+      );
+      res.status(201).json({ success: true, video });
+    } catch (err) {
+      handleAcademyError(res, err, "CreateVideo");
+    }
+  }
+);
+
+academyRouter.patch(
+  "/instructor/courses/:courseId/topics/:topicId/videos/reorder",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      const topicId = parsePositiveId(req.params.topicId);
+      if (!courseId || !topicId) {
+        res.status(400).json({ success: false, error: "Invalid course or topic ID." });
+        return;
+      }
+      const orderedVideoIds = Array.isArray(req.body?.orderedVideoIds)
+        ? req.body.orderedVideoIds.map(Number)
+        : [];
+      await reorderVideos(courseId, topicId, req.user!.id, orderedVideoIds);
+      res.json({ success: true, message: "Videos reordered." });
+    } catch (err) {
+      handleAcademyError(res, err, "ReorderVideos");
+    }
+  }
+);
+
+academyRouter.patch(
+  "/instructor/courses/:courseId/videos/:videoId",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      const videoId = parsePositiveId(req.params.videoId);
+      if (!courseId || !videoId) {
+        res.status(400).json({ success: false, error: "Invalid course or video ID." });
+        return;
+      }
+      const video = await updateVideo(
+        courseId,
+        videoId,
+        req.user!.id,
+        (req.body || {}) as Record<string, unknown>
+      );
+      res.json({ success: true, video });
+    } catch (err) {
+      handleAcademyError(res, err, "UpdateVideo");
+    }
+  }
+);
+
+academyRouter.delete(
+  "/instructor/courses/:courseId/videos/:videoId",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      const videoId = parsePositiveId(req.params.videoId);
+      if (!courseId || !videoId) {
+        res.status(400).json({ success: false, error: "Invalid course or video ID." });
+        return;
+      }
+      await deleteVideo(courseId, videoId, req.user!.id);
+      res.json({ success: true, message: "Video lesson deleted." });
+    } catch (err) {
+      handleAcademyError(res, err, "DeleteVideo");
+    }
+  }
+);
+
+// Learning Resources (Private Storage, Non-ZIP PDF/DOC/DOCX)
+academyRouter.post(
+  "/instructor/courses/:courseId/topics/:topicId/resources",
+  authenticateToken,
+  requireApprovedInstructor,
+  digitalFileUploadLimiter,
+  (req: Request, res: Response): void => {
+    resourceUpload.single("file")(req, res, async (multerErr: unknown) => {
+      const tempPath = req.file?.path;
+      try {
+        if (multerErr) {
+          await safeUnlink(tempPath);
+          const err = multerErr as Error & { code?: string };
+          if (err.code === "LIMIT_FILE_SIZE") {
+            const mb = Math.round(getMaxFileSizeLimit() / (1024 * 1024));
+            res.status(400).json({
+              success: false,
+              error: `Resource file size exceeds the maximum permitted limit of ${mb} MB.`,
+            });
+            return;
+          }
+          res.status(400).json({ success: false, error: err.message || "Resource upload failed." });
+          return;
+        }
+
+        const courseId = parsePositiveId(req.params.courseId);
+        const topicId = parsePositiveId(req.params.topicId);
+        if (!courseId || !topicId) {
+          await safeUnlink(tempPath);
+          res.status(400).json({ success: false, error: "Invalid course or topic ID." });
+          return;
+        }
+
+        if (!req.file || !tempPath || !fs.existsSync(tempPath)) {
+          await safeUnlink(tempPath);
+          res.status(400).json({ success: false, error: "No resource file was uploaded." });
+          return;
+        }
+
+        const buffer = await fs.promises.readFile(tempPath);
+        await safeUnlink(tempPath);
+
+        const resource = await uploadLearningResource({
+          courseId,
+          topicId,
+          instructorId: req.user!.id,
+          title: typeof req.body?.title === "string" ? req.body.title : undefined,
+          buffer,
+          originalFilename: req.file.originalname,
+          mimeType: req.file.mimetype,
+        });
+
+        res.status(201).json({ success: true, resource });
+      } catch (err) {
+        await safeUnlink(tempPath);
+        handleAcademyError(res, err, "UploadResource");
+      }
+    });
+  }
+);
+
+academyRouter.delete(
+  "/instructor/courses/:courseId/resources/:resourceId",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      const resourceId = parsePositiveId(req.params.resourceId);
+      if (!courseId || !resourceId) {
+        res.status(400).json({ success: false, error: "Invalid course or resource ID." });
+        return;
+      }
+      await deleteLearningResource(courseId, resourceId, req.user!.id);
+      res.json({ success: true, message: "Learning resource removed." });
+    } catch (err) {
+      handleAcademyError(res, err, "DeleteResource");
     }
   }
 );

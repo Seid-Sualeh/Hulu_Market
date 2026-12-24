@@ -73,3 +73,154 @@ export interface AcademyAuditLogRecord {
   metadata: Record<string, unknown> | null;
   createdAt: string;
 }
+
+// ============================================================================
+// PHASE 2: COURSE AUTHORING & CURRICULUM TYPES
+// ============================================================================
+
+export type CourseLevel = "Beginner" | "Intermediate" | "Advanced";
+export type CourseStatus =
+  | "draft"
+  | "pending_review"
+  | "active"
+  | "inactive"
+  | "rejected"
+  | "withdrawn";
+
+export const COURSE_ARTWORK_VARIANTS = [
+  "web",
+  "fullstack",
+  "mobile",
+  "design",
+  "programming",
+  "database",
+  "language",
+  "math",
+  "digital",
+  "business",
+  "academic",
+  "health",
+  "islamic",
+] as const;
+
+export type CourseArtworkVariant = (typeof COURSE_ARTWORK_VARIANTS)[number];
+
+export const PHASE_ICON_KEYS = ["globe", "code", "layout", "server", "rocket"] as const;
+export type PhaseIconKey = (typeof PHASE_ICON_KEYS)[number];
+
+export interface AcademyLearningResourceRecord {
+  id: number;
+  courseId: number;
+  topicId: number;
+  title: string;
+  originalFilename: string;
+  fileFormat: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  checksumSha256: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AcademyVideoRecord {
+  id: number;
+  courseId: number;
+  topicId: number;
+  videoNumber: number;
+  title: string;
+  description: string | null;
+  url: string;
+  youtubeVideoId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AcademyTopicRecord {
+  id: number;
+  courseId: number;
+  phaseId: number;
+  topicNumber: number;
+  title: string;
+  description: string | null;
+  videos: AcademyVideoRecord[];
+  resources: AcademyLearningResourceRecord[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AcademyPhaseRecord {
+  id: number;
+  courseId: number;
+  phaseNumber: number;
+  title: string;
+  shortDescription: string;
+  iconKey: PhaseIconKey;
+  topics: AcademyTopicRecord[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AcademyCourseRecord {
+  id: number;
+  instructorId: number;
+  title: string;
+  slug: string;
+  category: string;
+  shortDescription: string;
+  summary: string;
+  learningObjectives: string[];
+  level: CourseLevel;
+  language: string;
+  duration: string;
+  artworkVariant: CourseArtworkVariant;
+  price: number;
+  ownershipDeclared: boolean;
+  declaredAt: string | null;
+  status: CourseStatus;
+  currentVersion: number;
+  approvedVersionId?: number | null;
+  latestRejectionReason?: string | null;
+  phasesCount?: number;
+  phases?: AcademyPhaseRecord[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ============================================================================
+// PHASE 3: MODERATION & IMMUTABLE COURSE VERSIONS
+// ============================================================================
+
+export type CourseUpdateType = "initial" | "correction" | "scope_expansion";
+export type CourseVersionModerationStatus =
+  | "draft"
+  | "pending_review"
+  | "approved"
+  | "rejected"
+  | "withdrawn";
+
+export interface AcademyCourseVersionRecord {
+  id: number;
+  courseId: number;
+  versionNumber: number;
+  updateType: CourseUpdateType;
+  changeSummary: string | null;
+  title: string;
+  category: string;
+  shortDescription: string;
+  summary: string;
+  learningObjectives: string[];
+  level: CourseLevel;
+  language: string;
+  duration: string;
+  artworkVariant: CourseArtworkVariant;
+  price: number;
+  curriculumSnapshot: AcademyPhaseRecord[];
+  moderationStatus: CourseVersionModerationStatus;
+  submittedBy: number;
+  submittedAt: string | null;
+  reviewedBy?: number | null;
+  reviewedAt: string | null;
+  rejectionReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}

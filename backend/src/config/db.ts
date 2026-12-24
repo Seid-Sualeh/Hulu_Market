@@ -794,6 +794,156 @@ export async function initDatabase(): Promise<boolean> {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
+    // 23. Hulu Market Academy: Courses (Phase 2)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS academy_courses (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        instructor_id INT NOT NULL,
+        title VARCHAR(200) NOT NULL,
+        slug VARCHAR(140) NOT NULL,
+        category VARCHAR(100) NOT NULL,
+        short_description VARCHAR(500) NOT NULL,
+        summary TEXT NOT NULL,
+        learning_objectives_json TEXT NOT NULL,
+        level ENUM('Beginner', 'Intermediate', 'Advanced') NOT NULL DEFAULT 'Beginner',
+        language VARCHAR(80) NOT NULL,
+        duration VARCHAR(80) NOT NULL,
+        artwork_variant VARCHAR(40) NOT NULL DEFAULT 'web',
+        price DECIMAL(15, 2) NOT NULL,
+        ownership_declared BOOLEAN NOT NULL DEFAULT FALSE,
+        declared_at TIMESTAMP NULL DEFAULT NULL,
+        status ENUM('draft', 'pending_review', 'active', 'inactive', 'rejected', 'withdrawn') NOT NULL DEFAULT 'draft',
+        current_version INT NOT NULL DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_ac_slug (slug),
+        INDEX idx_ac_instructor (instructor_id),
+        INDEX idx_ac_status (status),
+        INDEX idx_ac_category (category),
+        CONSTRAINT fk_ac_instructor FOREIGN KEY (instructor_id) REFERENCES users(id) ON DELETE RESTRICT
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 24. Hulu Market Academy: Course Phases (Phase 2)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS academy_phases (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        course_id INT NOT NULL,
+        phase_number INT NOT NULL,
+        title VARCHAR(200) NOT NULL,
+        short_description TEXT NOT NULL,
+        icon_key ENUM('globe', 'code', 'layout', 'server', 'rocket') NOT NULL DEFAULT 'code',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_ap_course_num (course_id, phase_number),
+        INDEX idx_ap_course (course_id),
+        CONSTRAINT fk_ap_course FOREIGN KEY (course_id) REFERENCES academy_courses(id) ON DELETE RESTRICT
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 25. Hulu Market Academy: Phase Topics (Phase 2)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS academy_topics (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        course_id INT NOT NULL,
+        phase_id INT NOT NULL,
+        topic_number INT NOT NULL,
+        title VARCHAR(200) NOT NULL,
+        description TEXT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_at_phase_num (phase_id, topic_number),
+        INDEX idx_at_course (course_id),
+        INDEX idx_at_phase (phase_id),
+        CONSTRAINT fk_at_course FOREIGN KEY (course_id) REFERENCES academy_courses(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_at_phase FOREIGN KEY (phase_id) REFERENCES academy_phases(id) ON DELETE RESTRICT
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 26. Hulu Market Academy: Topic YouTube Videos (Phase 2)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS academy_videos (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        course_id INT NOT NULL,
+        topic_id INT NOT NULL,
+        video_number INT NOT NULL,
+        title VARCHAR(200) NOT NULL,
+        description TEXT NULL,
+        youtube_url VARCHAR(500) NOT NULL,
+        youtube_video_id VARCHAR(20) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_av_topic_num (topic_id, video_number),
+        INDEX idx_av_course (course_id),
+        INDEX idx_av_topic (topic_id),
+        CONSTRAINT fk_av_course FOREIGN KEY (course_id) REFERENCES academy_courses(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_av_topic FOREIGN KEY (topic_id) REFERENCES academy_topics(id) ON DELETE RESTRICT
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 27. Hulu Market Academy: Topic Learning Resources (Phase 2, Private Storage)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS academy_learning_resources (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        course_id INT NOT NULL,
+        topic_id INT NOT NULL,
+        instructor_id INT NOT NULL,
+        title VARCHAR(200) NOT NULL,
+        original_filename VARCHAR(255) NOT NULL,
+        file_format VARCHAR(20) NOT NULL,
+        mime_type VARCHAR(128) NOT NULL,
+        file_size_bytes BIGINT NOT NULL,
+        storage_key VARCHAR(255) NOT NULL,
+        checksum_sha256 VARCHAR(64) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_alr_storage_key (storage_key),
+        INDEX idx_alr_topic (topic_id),
+        INDEX idx_alr_course (course_id),
+        CONSTRAINT fk_alr_course FOREIGN KEY (course_id) REFERENCES academy_courses(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_alr_topic FOREIGN KEY (topic_id) REFERENCES academy_topics(id) ON DELETE RESTRICT
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 28. Hulu Market Academy: Immutable Course Versions & Moderation History (Phase 3)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS academy_course_versions (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        course_id INT NOT NULL,
+        version_number INT NOT NULL,
+        update_type ENUM('initial', 'correction', 'scope_expansion') NOT NULL DEFAULT 'initial',
+        change_summary TEXT NULL,
+        title VARCHAR(200) NOT NULL,
+        category VARCHAR(100) NOT NULL,
+        short_description VARCHAR(500) NOT NULL,
+        summary TEXT NOT NULL,
+        learning_objectives_json TEXT NOT NULL,
+        level ENUM('Beginner', 'Intermediate', 'Advanced') NOT NULL DEFAULT 'Beginner',
+        language VARCHAR(80) NOT NULL,
+        duration VARCHAR(80) NOT NULL,
+        artwork_variant VARCHAR(40) NOT NULL DEFAULT 'web',
+        price DECIMAL(15, 2) NOT NULL,
+        curriculum_snapshot_json LONGTEXT NOT NULL,
+        moderation_status ENUM('draft', 'pending_review', 'approved', 'rejected', 'withdrawn') NOT NULL DEFAULT 'pending_review',
+        pending_lock_course_id INT GENERATED ALWAYS AS (CASE WHEN moderation_status = 'pending_review' THEN course_id ELSE NULL END) STORED,
+        submitted_by INT NOT NULL,
+        submitted_at TIMESTAMP NULL DEFAULT NULL,
+        reviewed_by INT NULL DEFAULT NULL,
+        reviewed_at TIMESTAMP NULL DEFAULT NULL,
+        rejection_reason TEXT NULL DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_acv_course_ver (course_id, version_number),
+        UNIQUE KEY uq_acv_pending_course (pending_lock_course_id),
+        INDEX idx_acv_course (course_id),
+        INDEX idx_acv_status (moderation_status, submitted_at),
+        CONSTRAINT fk_acv_course FOREIGN KEY (course_id) REFERENCES academy_courses(id) ON DELETE RESTRICT
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    await safeAddColumn(conn, "academy_courses", "approved_version_id", "INT NULL DEFAULT NULL");
+    await safeAddColumn(conn, "academy_courses", "latest_rejection_reason", "TEXT NULL DEFAULT NULL");
+
     // Migrate: add last_seen to users for online/offline indicator
     await safeAddColumn(conn, "users", "last_seen", "TIMESTAMP NULL DEFAULT NULL");
 
