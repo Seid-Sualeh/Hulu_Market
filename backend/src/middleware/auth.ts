@@ -9,11 +9,19 @@ export interface AuthenticatedUser {
   role: "user" | "admin";
 }
 
+export interface ApprovedInstructorProfile {
+  id: number;
+  userId: number;
+  applicationId: number;
+  status: "approved";
+}
+
 // Augment Express Request interface
 declare global {
   namespace Express {
     interface Request {
       user?: AuthenticatedUser;
+      instructorProfile?: ApprovedInstructorProfile;
     }
   }
 }
@@ -121,6 +129,57 @@ export async function requireAdmin(
   }
 
   next();
+}
+
+/**
+ * Additive middleware: Requires an authenticated user with an active, approved instructor profile.
+ * Pending, rejected, or suspended applicants are denied (403).
+ * Preserves existing users.role values ('user' | 'admin').
+ */
+export async function requireApprovedInstructor(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  const verifyInstructor = async () => {
+    if (!req.user) return;
+    try {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT id, user_id, application_id, status FROM instructor_profiles WHERE user_id = ? LIMIT 1",
+        [req.user.id]
+      );
+      if (rows.length === 0 || rows[0].status !== "approved") {
+        const message =
+          rows.length > 0 && rows[0].status === "suspended"
+            ? "Access denied. Your instructor privileges are currently suspended."
+            : "Access denied. Approved instructor privileges required.";
+        res.status(403).json({ success: false, error: message });
+        return;
+      }
+      req.instructorProfile = {
+        id: Number(rows[0].id),
+        userId: Number(rows[0].user_id),
+        applicationId: Number(rows[0].application_id),
+        status: "approved",
+      };
+      next();
+    } catch (err) {
+      console.error("[Instructor Auth Error]:", (err as Error).message);
+      res.status(500).json({
+        success: false,
+        error: "Unable to verify instructor authorization.",
+      });
+    }
+  };
+
+  if (!req.user) {
+    await authenticateToken(req, res, () => {
+      void verifyInstructor();
+    });
+    return;
+  }
+
+  await verifyInstructor();
 }
 
 /**

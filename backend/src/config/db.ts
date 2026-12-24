@@ -728,6 +728,72 @@ export async function initDatabase(): Promise<boolean> {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
+    // 20. Hulu Market Academy: Instructor Applications (Phase 1)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS instructor_applications (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        full_name VARCHAR(150) NOT NULL,
+        headline VARCHAR(200) NOT NULL,
+        biography TEXT NOT NULL,
+        expertise_categories_json TEXT NOT NULL,
+        portfolio_url VARCHAR(500) NULL DEFAULT NULL,
+        ownership_declared BOOLEAN NOT NULL DEFAULT FALSE,
+        declared_at TIMESTAMP NULL DEFAULT NULL,
+        status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
+        pending_lock_user_id INT GENERATED ALWAYS AS (CASE WHEN status = 'pending' THEN user_id ELSE NULL END) STORED,
+        reviewed_by INT NULL DEFAULT NULL,
+        reviewed_at TIMESTAMP NULL DEFAULT NULL,
+        rejection_reason TEXT NULL DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_ia_pending_user (pending_lock_user_id),
+        INDEX idx_ia_user_created (user_id, created_at),
+        INDEX idx_ia_status_created (status, created_at),
+        CONSTRAINT fk_ia_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 21. Hulu Market Academy: Authoritative Instructor Profiles (Phase 1)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS instructor_profiles (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        application_id INT NOT NULL,
+        status ENUM('approved', 'suspended') NOT NULL DEFAULT 'approved',
+        approved_by INT NOT NULL,
+        approved_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        suspended_by INT NULL DEFAULT NULL,
+        suspended_at TIMESTAMP NULL DEFAULT NULL,
+        suspension_reason TEXT NULL DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_ip_user (user_id),
+        INDEX idx_ip_status (status),
+        CONSTRAINT fk_ip_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        CONSTRAINT fk_ip_application FOREIGN KEY (application_id) REFERENCES instructor_applications(id) ON DELETE RESTRICT
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 22. Hulu Market Academy: Audit Logs (Phase 1)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS academy_audit_logs (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        actor_id INT NOT NULL,
+        actor_role ENUM('user', 'admin') NOT NULL,
+        action VARCHAR(80) NOT NULL,
+        target_type VARCHAR(60) NOT NULL,
+        target_id INT NOT NULL,
+        target_user_id INT NOT NULL,
+        note TEXT NULL DEFAULT NULL,
+        metadata_json TEXT NULL DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_aal_target (target_type, target_id),
+        INDEX idx_aal_target_user (target_user_id),
+        INDEX idx_aal_created (created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
     // Migrate: add last_seen to users for online/offline indicator
     await safeAddColumn(conn, "users", "last_seen", "TIMESTAMP NULL DEFAULT NULL");
 

@@ -17,6 +17,7 @@ import { disputesRouter } from "./modules/disputes/disputes.routes.js";
 import { supportRouter } from "./modules/support/support.routes.js";
 import { helpRouter } from "./modules/help/help.routes.js";
 import { aiRouter } from "./modules/ai/ai.routes.js";
+import { academyRouter } from "./modules/academy/academy.routes.js";
 import { uploadRouter } from "./shared/upload/upload.routes.js";
 import { getJwtSecret } from "./middleware/auth.js";
 import type { RowDataPacket } from "mysql2/promise";
@@ -190,6 +191,10 @@ export function createApp(frontendOrigin?: string) {
   // Dual AI Customer Support Assistant (Addis AI Primary + Gemini Fallback)
   app.use("/ai", aiRouter);
   app.use("/api/ai", aiRouter);
+
+  // Hulu Market Academy (Phase 1: Instructor Applications & Approval)
+  app.use("/academy", academyRouter);
+  app.use("/api/academy", academyRouter);
 
   // Mount Upload route for file uploads (screenshots, voice, images)
   app.use("/upload", uploadRouter);

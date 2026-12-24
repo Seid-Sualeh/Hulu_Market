@@ -134,24 +134,43 @@ export const PREVIEW_COURSES: PreviewCourseItem[] = [
         shortDescription:
           "Learn how web pages are structured with HTML, styled with CSS, and built faster with Bootstrap. Get familiar with VS Code and browser developer tools along the way.",
         iconKey: "globe",
-        topics: createPreviewTopics([
-          "How the Web Works",
-          "HTML Fundamentals",
-          "CSS Fundamentals",
-          "Bootstrap Framework",
-          "VS Code and Browser Developer Tools",
-        ], {
-          "HTML Fundamentals": [
-            {
-              title: "Basic HTML Part 1",
-              url: "https://youtu.be/PPSSTZiWWB0?si=az3eRopun3SM03Am",
-            },
-            {
-              title: "Basic HTML Part 2",
-              url: "https://youtu.be/HKswQcYX0SA?si=w3um9jZVASUXwDel",
-            },
+        topics: createPreviewTopics(
+          [
+            "How the Web Works",
+            "HTML Fundamentals",
+            "CSS Fundamentals",
+            "Bootstrap Framework",
+            "VS Code and Browser Developer Tools",
           ],
-        }),
+          {
+            "HTML Fundamentals": [
+              {
+                title: "Basic HTML Part 1 Introduction to htlm",
+                url: "https://youtu.be/PPSSTZiWWB0?si=az3eRopun3SM03Am",
+              },
+              {
+                title: "Basic HTML Part 2",
+                url: "https://youtu.be/HKswQcYX0SA?si=w3um9jZVASUXwDel",
+              },
+              {
+                title: "Basic HTML Part 3",
+                url: "https://youtu.be/HKswQcYX0SA?si=w3um9jZVASUXwDel",
+              },
+              {
+                title: "Basic HTML Part 4",
+                url: "https://youtu.be/HKswQcYX0SA?si=w3um9jZVASUXwDel",
+              },
+              {
+                title: "Basic HTML Part 5",
+                url: "https://youtu.be/HKswQcYX0SA?si=w3um9jZVASUXwDel",
+              },
+              {
+                title: "Basic HTML Part 6",
+                url: "https://youtu.be/HKswQcYX0SA?si=w3um9jZVASUXwDel",
+              },
+            ],
+          },
+        ),
       },
       {
         phaseNumber: 2,
