@@ -944,6 +944,28 @@ export async function initDatabase(): Promise<boolean> {
     await safeAddColumn(conn, "academy_courses", "approved_version_id", "INT NULL DEFAULT NULL");
     await safeAddColumn(conn, "academy_courses", "latest_rejection_reason", "TEXT NULL DEFAULT NULL");
 
+    // 29. Hulu Market Academy: Course-Access Investigations (Phase 4)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS academy_access_investigations (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        reported_buyer_id INT NOT NULL,
+        course_id INT NOT NULL,
+        order_id INT NULL DEFAULT NULL,
+        issue_summary TEXT NOT NULL,
+        diagnosis_code VARCHAR(80) NOT NULL,
+        diagnosis_details_json TEXT NOT NULL,
+        status ENUM('open', 'diagnosed', 'repair_deferred_pending_entitlement_system', 'closed') NOT NULL DEFAULT 'diagnosed',
+        investigated_by INT NOT NULL,
+        resolution_note TEXT NULL DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_aai_buyer_course (reported_buyer_id, course_id),
+        INDEX idx_aai_status (status),
+        CONSTRAINT fk_aai_buyer FOREIGN KEY (reported_buyer_id) REFERENCES users(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_aai_course FOREIGN KEY (course_id) REFERENCES academy_courses(id) ON DELETE RESTRICT
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
     // Migrate: add last_seen to users for online/offline indicator
     await safeAddColumn(conn, "users", "last_seen", "TIMESTAMP NULL DEFAULT NULL");
 
