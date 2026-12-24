@@ -42,6 +42,19 @@ import {
   updateVideo,
   uploadLearningResource,
 } from "./academyCourses.service.js";
+import {
+  approveCourseVersion,
+  getAdminCourseSubmissionDetails,
+  getInstructorCourseSubmissionHistory,
+  getPublicCatalogueCourseBySlug,
+  listAdminCourseSubmissions,
+  listPublicCatalogueCourses,
+  rejectCourseVersion,
+  submitApprovedCourseUpdateVersion,
+  submitCourseForReview,
+  withdrawPendingSubmission,
+  withdrawPublishedCourse,
+} from "./academyModeration.service.js";
 import { ACADEMY_EXPERTISE_CATEGORIES } from "./academy.types.js";
 
 const tempUploadDir = path.resolve("storage/tmp_uploads");
@@ -95,6 +108,39 @@ function handleAcademyError(res: Response, err: unknown, context: string) {
 
 academyRouter.get("/categories", (_req: Request, res: Response) => {
   res.json({ success: true, categories: ACADEMY_EXPERTISE_CATEGORIES });
+});
+
+// ============================================================================
+// PHASE 3: PUBLIC CATALOGUE ELIGIBILITY (Approved Active Courses Only)
+// ============================================================================
+
+academyRouter.get("/courses", async (req: Request, res: Response): Promise<void> => {
+  try {
+    const category = typeof req.query.category === "string" ? req.query.category : undefined;
+    const search = typeof req.query.search === "string" ? req.query.search : undefined;
+    const courses = await listPublicCatalogueCourses({ category, search });
+    res.json({ success: true, courses });
+  } catch (err) {
+    handleAcademyError(res, err, "PublicCatalogue");
+  }
+});
+
+academyRouter.get("/courses/:slug", async (req: Request, res: Response): Promise<void> => {
+  try {
+    const slug = String(req.params.slug || "").trim().toLowerCase();
+    if (!slug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
+      res.status(400).json({ success: false, error: "Invalid course slug." });
+      return;
+    }
+    const course = await getPublicCatalogueCourseBySlug(slug);
+    if (!course) {
+      res.status(404).json({ success: false, error: "Course not found." });
+      return;
+    }
+    res.json({ success: true, course });
+  } catch (err) {
+    handleAcademyError(res, err, "PublicCourseDetail");
+  }
 });
 
 // ============================================================================
@@ -743,6 +789,201 @@ academyRouter.delete(
       res.json({ success: true, message: "Learning resource removed." });
     } catch (err) {
       handleAcademyError(res, err, "DeleteResource");
+    }
+  }
+);
+
+// ============================================================================
+// PHASE 3: INSTRUCTOR SUBMISSION, WITHDRAWAL & VERSION UPDATES
+// ============================================================================
+
+academyRouter.post(
+  "/instructor/courses/:courseId/submit",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      if (!courseId) {
+        res.status(400).json({ success: false, error: "Invalid course ID." });
+        return;
+      }
+      const result = await submitCourseForReview(courseId, req.user!.id, {
+        updateType: req.body?.updateType,
+        changeSummary: req.body?.changeSummary,
+      });
+      res.status(201).json({ success: true, ...result });
+    } catch (err) {
+      handleAcademyError(res, err, "SubmitCourse");
+    }
+  }
+);
+
+academyRouter.get(
+  "/instructor/courses/:courseId/submissions",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      if (!courseId) {
+        res.status(400).json({ success: false, error: "Invalid course ID." });
+        return;
+      }
+      const data = await getInstructorCourseSubmissionHistory(courseId, req.user!.id);
+      res.json({ success: true, ...data });
+    } catch (err) {
+      handleAcademyError(res, err, "CourseSubmissions");
+    }
+  }
+);
+
+academyRouter.post(
+  "/instructor/courses/:courseId/withdraw-submission",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      if (!courseId) {
+        res.status(400).json({ success: false, error: "Invalid course ID." });
+        return;
+      }
+      const result = await withdrawPendingSubmission(courseId, req.user!.id);
+      res.json({ success: true, ...result });
+    } catch (err) {
+      handleAcademyError(res, err, "WithdrawSubmission");
+    }
+  }
+);
+
+academyRouter.post(
+  "/instructor/courses/:courseId/versions",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      if (!courseId) {
+        res.status(400).json({ success: false, error: "Invalid course ID." });
+        return;
+      }
+      const version = await submitApprovedCourseUpdateVersion(
+        courseId,
+        req.user!.id,
+        (req.body || {}) as Record<string, unknown>
+      );
+      res.status(201).json({ success: true, version });
+    } catch (err) {
+      handleAcademyError(res, err, "SubmitCourseUpdateVersion");
+    }
+  }
+);
+
+academyRouter.post(
+  "/instructor/courses/:courseId/withdraw",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      if (!courseId) {
+        res.status(400).json({ success: false, error: "Invalid course ID." });
+        return;
+      }
+      const reason = typeof req.body?.reason === "string" ? req.body.reason : undefined;
+      const courseStatus = await withdrawPublishedCourse(courseId, req.user!.id, reason);
+      res.json({ success: true, courseStatus });
+    } catch (err) {
+      handleAcademyError(res, err, "WithdrawCourse");
+    }
+  }
+);
+
+// ============================================================================
+// PHASE 3: ADMIN COURSE MODERATION (Protected by requireAdmin)
+// ============================================================================
+
+academyRouter.get(
+  "/admin/course-submissions",
+  requireAdmin,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const status = typeof req.query.status === "string" ? req.query.status.trim() : undefined;
+      if (
+        status &&
+        !["pending_review", "approved", "rejected", "withdrawn", "all"].includes(status)
+      ) {
+        res.status(400).json({ success: false, error: "Invalid moderation status filter." });
+        return;
+      }
+      const submissions = await listAdminCourseSubmissions(status === "all" ? undefined : status);
+      res.json({ success: true, submissions });
+    } catch (err) {
+      handleAcademyError(res, err, "AdminListCourseSubmissions");
+    }
+  }
+);
+
+academyRouter.get(
+  "/admin/courses/:courseId",
+  requireAdmin,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      if (!courseId) {
+        res.status(400).json({ success: false, error: "Invalid course ID." });
+        return;
+      }
+      const details = await getAdminCourseSubmissionDetails(courseId);
+      res.json({ success: true, ...details });
+    } catch (err) {
+      handleAcademyError(res, err, "AdminGetCourseDetails");
+    }
+  }
+);
+
+academyRouter.post(
+  "/admin/course-versions/:versionId/approve",
+  requireAdmin,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const versionId = parsePositiveId(req.params.versionId);
+      if (!versionId) {
+        res.status(400).json({ success: false, error: "Invalid course version ID." });
+        return;
+      }
+      const result = await approveCourseVersion(versionId, req.user!.id);
+      res.json({
+        success: true,
+        message: "Course version approved.",
+        ...result,
+      });
+    } catch (err) {
+      handleAcademyError(res, err, "AdminApproveCourseVersion");
+    }
+  }
+);
+
+academyRouter.post(
+  "/admin/course-versions/:versionId/reject",
+  requireAdmin,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const versionId = parsePositiveId(req.params.versionId);
+      if (!versionId) {
+        res.status(400).json({ success: false, error: "Invalid course version ID." });
+        return;
+      }
+      const reason = typeof req.body?.reason === "string" ? req.body.reason : "";
+      const result = await rejectCourseVersion(versionId, req.user!.id, reason);
+      res.json({
+        success: true,
+        message: "Course version rejected.",
+        ...result,
+      });
+    } catch (err) {
+      handleAcademyError(res, err, "AdminRejectCourseVersion");
     }
   }
 );

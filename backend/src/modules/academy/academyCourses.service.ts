@@ -105,6 +105,10 @@ function mapCourseRow(row: RowDataPacket): AcademyCourseRecord {
     declaredAt: row.declared_at ? new Date(row.declared_at).toISOString() : null,
     status: row.status as CourseStatus,
     currentVersion: Number(row.current_version || 1),
+    approvedVersionId: row.approved_version_id ? Number(row.approved_version_id) : null,
+    latestRejectionReason: row.latest_rejection_reason
+      ? String(row.latest_rejection_reason)
+      : null,
     phasesCount: row.phases_count !== undefined ? Number(row.phases_count) : undefined,
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
@@ -233,7 +237,7 @@ async function assertOwnedCourseForUpdate(
   conn: PoolConnection,
   courseId: number,
   instructorId: number,
-  requireDraft = true
+  allowedStatuses: CourseStatus[] = ["draft", "rejected"]
 ): Promise<RowDataPacket> {
   const [rows] = await conn.query<RowDataPacket[]>(
     "SELECT * FROM academy_courses WHERE id = ? LIMIT 1 FOR UPDATE",
@@ -246,10 +250,10 @@ async function assertOwnedCourseForUpdate(
   if (Number(course.instructor_id) !== instructorId) {
     throw new AcademyServiceError(403, "Access denied. You do not own this course.");
   }
-  if (requireDraft && course.status !== "draft") {
+  if (!allowedStatuses.includes(course.status as CourseStatus)) {
     throw new AcademyServiceError(
       409,
-      `Only draft courses can be edited or deleted in Phase 2 (current status: ${course.status}).`
+      `Course cannot be modified in '${course.status}' status.`
     );
   }
   return course;
@@ -445,7 +449,7 @@ export async function updateDraftCourse(
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId, true);
+    await assertOwnedCourseForUpdate(conn, courseId, instructorId, ["draft", "rejected"]);
 
     const [dupSlug] = await conn.query<RowDataPacket[]>(
       "SELECT id FROM academy_courses WHERE slug = ? AND id <> ? LIMIT 1",
@@ -513,7 +517,7 @@ export async function deleteDraftCourse(
 
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId, true);
+    await assertOwnedCourseForUpdate(conn, courseId, instructorId, ["draft"]);
 
     const [resRows] = await conn.query<RowDataPacket[]>(
       "SELECT storage_key FROM academy_learning_resources WHERE course_id = ?",
@@ -588,7 +592,7 @@ export async function createPhase(
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId, true);
+    await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [maxRows] = await conn.query<RowDataPacket[]>(
       "SELECT COALESCE(MAX(phase_number), 0) AS max_num FROM academy_phases WHERE course_id = ? FOR UPDATE",
@@ -664,7 +668,7 @@ export async function updatePhase(
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId, true);
+    await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [pRows] = await conn.query<RowDataPacket[]>(
       "SELECT * FROM academy_phases WHERE id = ? AND course_id = ? LIMIT 1 FOR UPDATE",
@@ -728,7 +732,7 @@ export async function reorderPhases(
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId, true);
+    await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [existingRows] = await conn.query<RowDataPacket[]>(
       "SELECT id FROM academy_phases WHERE course_id = ? FOR UPDATE",
@@ -788,7 +792,7 @@ export async function deletePhase(
 
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId, true);
+    await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [pRows] = await conn.query<RowDataPacket[]>(
       "SELECT id FROM academy_phases WHERE id = ? AND course_id = ? LIMIT 1 FOR UPDATE",
@@ -887,7 +891,7 @@ export async function createTopic(
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId, true);
+    await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [pRows] = await conn.query<RowDataPacket[]>(
       "SELECT id FROM academy_phases WHERE id = ? AND course_id = ? LIMIT 1 FOR UPDATE",
@@ -966,7 +970,7 @@ export async function updateTopic(
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId, true);
+    await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [tRows] = await conn.query<RowDataPacket[]>(
       "SELECT * FROM academy_topics WHERE id = ? AND course_id = ? LIMIT 1 FOR UPDATE",
@@ -1033,7 +1037,7 @@ export async function reorderTopics(
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId, true);
+    await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [existingRows] = await conn.query<RowDataPacket[]>(
       "SELECT id FROM academy_topics WHERE phase_id = ? AND course_id = ? FOR UPDATE",
@@ -1093,7 +1097,7 @@ export async function deleteTopic(
 
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId, true);
+    await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [tRows] = await conn.query<RowDataPacket[]>(
       "SELECT id, phase_id FROM academy_topics WHERE id = ? AND course_id = ? LIMIT 1 FOR UPDATE",
@@ -1189,7 +1193,7 @@ export async function createVideo(
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId, true);
+    await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [tRows] = await conn.query<RowDataPacket[]>(
       "SELECT id FROM academy_topics WHERE id = ? AND course_id = ? LIMIT 1 FOR UPDATE",
@@ -1262,7 +1266,7 @@ export async function updateVideo(
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId, true);
+    await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [vRows] = await conn.query<RowDataPacket[]>(
       "SELECT id FROM academy_videos WHERE id = ? AND course_id = ? LIMIT 1 FOR UPDATE",
@@ -1318,7 +1322,7 @@ export async function reorderVideos(
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId, true);
+    await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [existingRows] = await conn.query<RowDataPacket[]>(
       "SELECT id FROM academy_videos WHERE topic_id = ? AND course_id = ? FOR UPDATE",
@@ -1376,7 +1380,7 @@ export async function deleteVideo(
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId, true);
+    await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [vRows] = await conn.query<RowDataPacket[]>(
       "SELECT id, topic_id FROM academy_videos WHERE id = ? AND course_id = ? LIMIT 1 FOR UPDATE",
@@ -1461,7 +1465,7 @@ export async function uploadLearningResource(params: {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId, true);
+    await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [tRows] = await conn.query<RowDataPacket[]>(
       "SELECT id FROM academy_topics WHERE id = ? AND course_id = ? LIMIT 1 FOR UPDATE",
@@ -1542,7 +1546,7 @@ export async function deleteLearningResource(
 
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId, true);
+    await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [rRows] = await conn.query<RowDataPacket[]>(
       "SELECT id, storage_key FROM academy_learning_resources WHERE id = ? AND course_id = ? LIMIT 1 FOR UPDATE",
