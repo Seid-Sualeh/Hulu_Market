@@ -269,6 +269,16 @@ export async function getAdminInstructorDetails(targetUserId: number) {
 // B. INSTRUCTOR REPORTING (Authoritative DB Counts Only — Zero Fake Stats)
 // ============================================================================
 
+export async function ensureInstructorProfileExists(instructorUserId: number): Promise<void> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    "SELECT id FROM instructor_profiles WHERE user_id = ? LIMIT 1",
+    [instructorUserId]
+  );
+  if (rows.length === 0) {
+    throw new AcademyServiceError(404, "Instructor profile not found.");
+  }
+}
+
 export async function getInstructorCourseReport(instructorUserId: number) {
   const [courseAggRows] = await pool.query<RowDataPacket[]>(
     `SELECT
@@ -378,28 +388,79 @@ export async function investigateCourseAccess(params: {
     );
     const entitlementSystemAvailable = entTableRows.length > 0;
 
-    // 4. Inspect any referenced escrow order (read-only)
+    // 4. Inspect & strictly validate referenced escrow order + Academy course order (read-only)
     let matchedOrder: Record<string, unknown> | null = null;
     if (params.orderId) {
       const [orderRows] = await conn.query<RowDataPacket[]>(
-        `SELECT id, buyer_id, seller_id, listing_type, amount, status, buyer_confirmed, seller_confirmed, is_closed, created_at
+        `SELECT id, channel_id, buyer_id, seller_id, listing_type, platform, amount, status, buyer_confirmed, seller_confirmed, is_closed, created_at
          FROM escrow_orders
          WHERE id = ?
          LIMIT 1`,
         [params.orderId]
       );
-      if (orderRows.length > 0) {
-        const o = orderRows[0];
-        matchedOrder = {
-          id: Number(o.id),
-          buyerId: Number(o.buyer_id),
-          belongsToReportedBuyer: Number(o.buyer_id) === params.buyerId,
-          listingType: String(o.listing_type),
-          amount: Number(o.amount),
-          status: String(o.status),
-          isClosed: Boolean(o.is_closed),
-        };
+      if (orderRows.length === 0) {
+        await conn.rollback();
+        throw new AcademyServiceError(404, "Referenced escrow order not found.");
       }
+
+      const o = orderRows[0];
+      if (String(o.listing_type) !== "academy-course" || String(o.platform) !== "ACADEMY") {
+        await conn.rollback();
+        throw new AcademyServiceError(
+          400,
+          "Referenced escrow order is not an Academy course order."
+        );
+      }
+
+      if (Number(o.channel_id) !== params.courseId) {
+        await conn.rollback();
+        throw new AcademyServiceError(
+          409,
+          "Referenced escrow order does not belong to the specified course."
+        );
+      }
+
+      if (Number(o.buyer_id) !== params.buyerId) {
+        await conn.rollback();
+        throw new AcademyServiceError(
+          409,
+          "Referenced escrow order does not belong to the specified buyer."
+        );
+      }
+
+      const [acoRows] = await conn.query<RowDataPacket[]>(
+        `SELECT id, escrow_order_id, course_id, buyer_id, approved_version_id, funding_state
+         FROM academy_course_orders
+         WHERE escrow_order_id = ?
+         LIMIT 1`,
+        [params.orderId]
+      );
+      if (
+        acoRows.length === 0 ||
+        Number(acoRows[0].course_id) !== params.courseId ||
+        Number(acoRows[0].buyer_id) !== params.buyerId
+      ) {
+        await conn.rollback();
+        throw new AcademyServiceError(
+          409,
+          "Academy course order snapshot does not match the referenced escrow order, course, or buyer."
+        );
+      }
+
+      matchedOrder = {
+        id: Number(o.id),
+        academyCourseOrderId: Number(acoRows[0].id),
+        courseId: Number(acoRows[0].course_id),
+        approvedVersionId: Number(acoRows[0].approved_version_id),
+        buyerId: Number(o.buyer_id),
+        belongsToReportedBuyer: true,
+        listingType: String(o.listing_type),
+        platform: String(o.platform),
+        amount: Number(o.amount),
+        status: String(o.status),
+        fundingState: String(acoRows[0].funding_state),
+        isClosed: Boolean(o.is_closed),
+      };
     }
 
     // 5. Determine diagnosis code
@@ -412,12 +473,6 @@ export async function investigateCourseAccess(params: {
       status = "diagnosed";
     } else if (course.status !== "active" && course.status !== "withdrawn") {
       diagnosisCode = `course_not_eligible_status_${String(course.status)}`;
-      status = "diagnosed";
-    } else if (params.orderId && !matchedOrder) {
-      diagnosisCode = "escrow_order_not_found";
-      status = "diagnosed";
-    } else if (matchedOrder && matchedOrder.belongsToReportedBuyer === false) {
-      diagnosisCode = "escrow_order_buyer_mismatch";
       status = "diagnosed";
     } else if (matchedOrder && matchedOrder.status === "cancelled") {
       diagnosisCode = "escrow_order_refunded_or_cancelled";

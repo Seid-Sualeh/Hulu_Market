@@ -1061,6 +1061,34 @@ export async function initDatabase(): Promise<boolean> {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
+    // 33. Hulu Market Academy: Persistent Student Video Progress (Phase 8)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS academy_video_progress (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        student_id INT NOT NULL,
+        course_id INT NOT NULL,
+        course_version_id INT NOT NULL,
+        video_id INT NOT NULL,
+        youtube_video_id VARCHAR(32) NOT NULL,
+        duration_seconds DECIMAL(10, 2) NOT NULL DEFAULT 0,
+        last_position_seconds DECIMAL(10, 2) NOT NULL DEFAULT 0,
+        watched_seconds DECIMAL(10, 2) NOT NULL DEFAULT 0,
+        watched_intervals_json LONGTEXT NOT NULL,
+        completion_percent DECIMAL(5, 2) NOT NULL DEFAULT 0,
+        is_watched BOOLEAN NOT NULL DEFAULT FALSE,
+        completed_at TIMESTAMP NULL DEFAULT NULL,
+        client_updated_at_ms BIGINT NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_avp_student_course_video (student_id, course_id, video_id),
+        INDEX idx_avp_student_course (student_id, course_id),
+        INDEX idx_avp_course_watched (course_id, is_watched),
+        CONSTRAINT fk_avp_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_avp_course FOREIGN KEY (course_id) REFERENCES academy_courses(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_avp_version FOREIGN KEY (course_version_id) REFERENCES academy_course_versions(id) ON DELETE RESTRICT
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
     // Migrate: add last_seen to users for online/offline indicator
     await safeAddColumn(conn, "users", "last_seen", "TIMESTAMP NULL DEFAULT NULL");
 

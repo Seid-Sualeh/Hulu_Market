@@ -1145,7 +1145,12 @@ escrowRouter.patch("/orders/:id/confirm", authenticateToken, async (req: Request
 
     // Post automated confirmation message (tailored by listing_type)
     const isDigitalOrder = order.listing_type === "ebooks-digital";
-    const confirmMsg = isDigitalOrder
+    const isAcademyOrder = order.listing_type === "academy-course";
+    const confirmMsg = isAcademyOrder
+      ? role === "buyer"
+        ? "✅ Buyer has confirmed access to the purchased Academy course materials. Waiting for instructor confirmation..."
+        : "✅ Instructor has confirmed delivery of the Academy course materials. Waiting for buyer confirmation..."
+      : isDigitalOrder
       ? role === "buyer"
         ? "✅ Buyer has confirmed successful receipt of the digital product. Waiting for seller confirmation..."
         : "✅ Seller has confirmed the digital product delivery is complete. Waiting for buyer confirmation..."

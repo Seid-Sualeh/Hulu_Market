@@ -433,7 +433,7 @@ export async function checkBuyerCourseAccess(courseId: number, buyerId: number) 
 // AUTHORIZED COURSE CURRICULUM, LESSONS & PRIVATE RESOURCE ACCESS
 // ============================================================================
 
-async function loadAuthorizedCourseAndSnapshot(params: {
+export async function loadAuthorizedCourseAndSnapshot(params: {
   slug?: string;
   courseId?: number;
   userId: number;

@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from "express";
+import rateLimit from "express-rate-limit";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
@@ -56,6 +57,7 @@ import {
   withdrawPublishedCourse,
 } from "./academyModeration.service.js";
 import {
+  ensureInstructorProfileExists,
   getAdminInstructorDetails,
   getInstructorCourseReport,
   investigateCourseAccess,
@@ -82,6 +84,11 @@ import {
   getInstructorAcademyDashboard,
   listAdminEntitlements,
 } from "./academyDashboard.service.js";
+import {
+  getCourseProgressSummary,
+  getLessonProgress,
+  saveLessonProgress,
+} from "./academyProgress.service.js";
 import { ACADEMY_EXPERTISE_CATEGORIES } from "./academy.types.js";
 
 const tempUploadDir = path.resolve("storage/tmp_uploads");
@@ -1429,6 +1436,85 @@ academyRouter.get(
       res.json({ success: true, ...data });
     } catch (err) {
       handleAcademyError(res, err, "AdminListEntitlements");
+    }
+  }
+);
+
+// ============================================================================
+// PHASE 8: LEARNING PROGRESS & 90% COMPLETION TRACKING
+// ============================================================================
+
+academyRouter.put(
+  "/learn/:courseId/videos/:videoId/progress",
+  authenticateToken,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      const videoId = parsePositiveId(req.params.videoId);
+      if (!courseId || !videoId) {
+        res.status(400).json({ success: false, error: "Invalid course or video ID." });
+        return;
+      }
+
+      // Derive student identity strictly from JWT; ignore any client-supplied studentId
+      const progress = await saveLessonProgress({
+        studentId: req.user!.id,
+        courseId,
+        videoId,
+        durationSeconds: Number(req.body?.durationSeconds),
+        lastPositionSeconds: Number(req.body?.lastPositionSeconds),
+        watchedIntervals: req.body?.watchedIntervals,
+        clientUpdatedAtMs: req.body?.clientUpdatedAtMs,
+      });
+
+      res.json({ success: true, progress });
+    } catch (err) {
+      handleAcademyError(res, err, "SaveLessonProgress");
+    }
+  }
+);
+
+academyRouter.get(
+  "/learn/:courseId/videos/:videoId/progress",
+  authenticateToken,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      const videoId = parsePositiveId(req.params.videoId);
+      if (!courseId || !videoId) {
+        res.status(400).json({ success: false, error: "Invalid course or video ID." });
+        return;
+      }
+
+      const progress = await getLessonProgress({
+        studentId: req.user!.id,
+        courseId,
+        videoId,
+      });
+      res.json({ success: true, progress });
+    } catch (err) {
+      handleAcademyError(res, err, "GetLessonProgress");
+    }
+  }
+);
+
+academyRouter.get(
+  "/learn/:slug/progress",
+  authenticateToken,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const slug = String(req.params.slug || "").trim().toLowerCase();
+      if (!slug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
+        res.status(400).json({ success: false, error: "Invalid course slug." });
+        return;
+      }
+      const progress = await getCourseProgressSummary({
+        studentId: req.user!.id,
+        slug,
+      });
+      res.json({ success: true, progress });
+    } catch (err) {
+      handleAcademyError(res, err, "GetCourseProgress");
     }
   }
 );
