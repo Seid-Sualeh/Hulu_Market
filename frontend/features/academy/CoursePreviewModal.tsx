@@ -3,6 +3,7 @@
 import React, { useEffect } from "react";
 import { Clock, Globe2, Info, Layers, UserCheck, X } from "lucide-react";
 import CourseArtwork from "./CourseArtwork";
+import CoursePurchaseAction from "./CoursePurchaseAction";
 import type { PreviewCourseItem } from "./previewCourses";
 
 interface CoursePreviewModalProps {
@@ -104,6 +105,12 @@ export default function CoursePreviewModal({
               enrollment, purchasing, course phases, and video lessons are not yet active.
             </p>
           </div>
+
+          <CoursePurchaseAction
+            courseId={course.courseId}
+            price={course.price}
+            courseTitle={course.title}
+          />
 
           <div className="flex justify-end pt-1">
             <button

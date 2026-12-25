@@ -4,6 +4,7 @@ import { pool } from "../../config/db.js";
 import { authenticateToken, requireAdmin } from "../../middleware/auth.js";
 import { createNotification } from "../notifications/notifications.service.js";
 import { canAttachPrivateFileToOrder } from "../../shared/upload/privateFileAuth.js";
+import { syncAcademyOrderEscrowState } from "../academy/academyPurchase.service.js";
 
 export const escrowRouter = Router();
 
@@ -847,8 +848,10 @@ escrowRouter.patch("/orders/:id/action", requireAdmin, async (req: Request, res:
         );
       }
 
-      // 2. Mark channel as sold ONLY for social-media channels. Digital products remain active reusable inventory!
-      if (order.channel_id) {
+      // 2. Mark channel as sold ONLY for social-media channels. Digital products and Academy courses remain active reusable inventory!
+      if (order.listing_type === "academy-course") {
+        await syncAcademyOrderEscrowState(conn, orderId, "released");
+      } else if (order.channel_id) {
         const [chRows] = await conn.query<RowDataPacket[]>(
           "SELECT listing_type FROM channels WHERE id = ? LIMIT 1",
           [order.channel_id]
@@ -910,8 +913,10 @@ escrowRouter.patch("/orders/:id/action", requireAdmin, async (req: Request, res:
         [order.amount, order.amount, order.buyer_id]
       );
 
-      // 2. Mark channel back to active if social-media
-      if (order.channel_id) {
+      // 2. Mark channel back to active if social-media (or sync Academy refund state)
+      if (order.listing_type === "academy-course") {
+        await syncAcademyOrderEscrowState(conn, orderId, "refunded");
+      } else if (order.channel_id) {
         const [chRows] = await conn.query<RowDataPacket[]>(
           "SELECT listing_type FROM channels WHERE id = ? LIMIT 1",
           [order.channel_id]
@@ -1347,8 +1352,10 @@ escrowRouter.patch("/orders/:id/close", requireAdmin, async (req: Request, res: 
       );
     }
 
-    // Mark channel as sold ONLY for social-media channels. Digital products remain active reusable inventory!
-    if (order.channel_id) {
+    // Mark channel as sold ONLY for social-media channels. Digital products and Academy courses remain active reusable inventory!
+    if (order.listing_type === "academy-course") {
+      await syncAcademyOrderEscrowState(conn, orderId, "released");
+    } else if (order.channel_id) {
       const [chRows] = await conn.query<RowDataPacket[]>(
         "SELECT listing_type FROM channels WHERE id = ? LIMIT 1",
         [order.channel_id]

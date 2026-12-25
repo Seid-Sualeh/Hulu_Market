@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { fetchBackend } from "@/lib/api";
 import {
   ArrowLeft,
   BookOpen,
@@ -28,10 +29,48 @@ export default function CourseCataloguePreview() {
   const [selectedCategory, setSelectedCategory] = useState<"All" | AcademyCategory>("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCourse, setSelectedCourse] = useState<PreviewCourseItem | null>(null);
+  const [liveCourses, setLiveCourses] = useState<PreviewCourseItem[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetchBackend("/academy/courses")
+      .then(async (res) => {
+        if (!active || !res.ok) return;
+        const data = await res.json();
+        if (!active || !Array.isArray(data.courses)) return;
+        const mapped: PreviewCourseItem[] = data.courses.map((c: Record<string, unknown>) => ({
+          id: String(c.id || `acad-${c.courseId}`),
+          courseId: Number(c.courseId),
+          price: Number(c.price),
+          slug: typeof c.slug === "string" ? c.slug : undefined,
+          title: String(c.title || ""),
+          category: c.category as AcademyCategory,
+          shortDescription: String(c.shortDescription || ""),
+          instructorPlaceholder: String(c.instructorName || "Verified Instructor"),
+          level: (c.level as PreviewCourseItem["level"]) || "Beginner",
+          language: String(c.language || "English"),
+          phasesCount: Number(c.phasesCount || 0),
+          duration: String(c.duration || ""),
+          status: "Active",
+          artworkVariant: (c.artworkVariant as PreviewCourseItem["artworkVariant"]) || "web",
+          summary: String(c.summary || c.shortDescription || ""),
+        }));
+        setLiveCourses(mapped);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const allCourses = useMemo(
+    () => [...liveCourses, ...PREVIEW_COURSES],
+    [liveCourses]
+  );
 
   const filteredCourses = useMemo(
-    () => filterPreviewCourses(PREVIEW_COURSES, selectedCategory, searchQuery),
-    [selectedCategory, searchQuery]
+    () => filterPreviewCourses(allCourses, selectedCategory, searchQuery),
+    [allCourses, selectedCategory, searchQuery]
   );
 
   const hasActiveFilters = selectedCategory !== "All" || searchQuery.trim().length > 0;

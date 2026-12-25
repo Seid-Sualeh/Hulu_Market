@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { ArrowLeft, Layers } from "lucide-react";
 import CourseIntroduction from "./CourseIntroduction";
+import CoursePurchaseAction from "./CoursePurchaseAction";
 import type { PreviewCourseItem } from "./previewCourses";
 
 interface CourseHeaderProps {
@@ -32,6 +33,11 @@ export default function CourseHeader({ course }: CourseHeaderProps) {
             {course.title}
           </h1>
           <CourseIntroduction course={course} />
+          <CoursePurchaseAction
+            courseId={course.courseId}
+            price={course.price}
+            courseTitle={course.title}
+          />
         </div>
       </header>
     </div>

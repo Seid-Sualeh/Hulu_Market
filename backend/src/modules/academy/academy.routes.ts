@@ -62,6 +62,12 @@ import {
   listAccessInvestigations,
   listAdminInstructors,
 } from "./academyAdmin.service.js";
+import {
+  getBuyerCoursePurchaseStatus,
+  isAcademyPurchasingEnabled,
+  listBuyerAcademyPurchases,
+  purchaseAcademyCourse,
+} from "./academyPurchase.service.js";
 import { ACADEMY_EXPERTISE_CATEGORIES } from "./academy.types.js";
 
 const tempUploadDir = path.resolve("storage/tmp_uploads");
@@ -1129,6 +1135,82 @@ academyRouter.get(
       res.json({ success: true, investigations });
     } catch (err) {
       handleAcademyError(res, err, "AdminListAccessInvestigations");
+    }
+  }
+);
+
+// ============================================================================
+// PHASE 5: COURSE PURCHASING & BUYER PURCHASE HISTORY (Escrow-Integrated)
+// ============================================================================
+
+academyRouter.post(
+  "/courses/:courseId/purchase",
+  authenticateToken,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      if (!courseId) {
+        res.status(400).json({ success: false, error: "Invalid course ID." });
+        return;
+      }
+      const headerKey = req.header("Idempotency-Key");
+      const bodyKey = typeof req.body?.idempotencyKey === "string" ? req.body.idempotencyKey : undefined;
+      const idempotencyKey = (headerKey || bodyKey || "").trim() || undefined;
+
+      // Buyer identity, price, and instructor are derived strictly on the backend.
+      const result = await purchaseAcademyCourse({
+        courseId,
+        buyerId: req.user!.id,
+        buyerEmail: req.user?.email,
+        idempotencyKey,
+      });
+
+      res.status(result.alreadyExisted ? 200 : 201).json({
+        success: true,
+        purchasingEnabled: isAcademyPurchasingEnabled(),
+        ...result,
+      });
+    } catch (err) {
+      handleAcademyError(res, err, "PurchaseCourse");
+    }
+  }
+);
+
+academyRouter.get(
+  "/purchases/my",
+  authenticateToken,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const purchases = await listBuyerAcademyPurchases(req.user!.id);
+      res.json({
+        success: true,
+        purchasingEnabled: isAcademyPurchasingEnabled(),
+        purchases,
+      });
+    } catch (err) {
+      handleAcademyError(res, err, "MyPurchases");
+    }
+  }
+);
+
+academyRouter.get(
+  "/courses/:courseId/purchase-status",
+  authenticateToken,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      if (!courseId) {
+        res.status(400).json({ success: false, error: "Invalid course ID." });
+        return;
+      }
+      const status = await getBuyerCoursePurchaseStatus(courseId, req.user!.id);
+      res.json({
+        success: true,
+        purchasingEnabled: isAcademyPurchasingEnabled(),
+        ...status,
+      });
+    } catch (err) {
+      handleAcademyError(res, err, "CoursePurchaseStatus");
     }
   }
 );

@@ -966,6 +966,43 @@ export async function initDatabase(): Promise<boolean> {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
+    // 30. Hulu Market Academy: Course Purchase & Escrow Order Bridge (Phase 5)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS academy_course_orders (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        escrow_order_id INT NOT NULL,
+        course_id INT NOT NULL,
+        approved_version_id INT NOT NULL,
+        buyer_id INT NOT NULL,
+        instructor_id INT NOT NULL,
+        price DECIMAL(15, 2) NOT NULL,
+        course_title_snapshot VARCHAR(200) NOT NULL,
+        course_slug_snapshot VARCHAR(200) NOT NULL,
+        funding_state ENUM('pending_funding', 'escrow_funded', 'released', 'refunded') NOT NULL DEFAULT 'escrow_funded',
+        entitlement_sync_state ENUM('pending_phase6', 'granted', 'revoked') NOT NULL DEFAULT 'pending_phase6',
+        active_purchase_key VARCHAR(100) GENERATED ALWAYS AS (
+          CASE WHEN funding_state IN ('pending_funding', 'escrow_funded', 'released')
+            THEN CONCAT(buyer_id, ':', course_id)
+            ELSE NULL
+          END
+        ) STORED,
+        idempotency_key VARCHAR(120) NULL DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_aco_escrow_order (escrow_order_id),
+        UNIQUE KEY uq_aco_active_purchase (active_purchase_key),
+        UNIQUE KEY uq_aco_idempotency (buyer_id, idempotency_key),
+        INDEX idx_aco_buyer (buyer_id, created_at),
+        INDEX idx_aco_course (course_id),
+        INDEX idx_aco_instructor (instructor_id),
+        CONSTRAINT fk_aco_escrow_order FOREIGN KEY (escrow_order_id) REFERENCES escrow_orders(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_aco_course FOREIGN KEY (course_id) REFERENCES academy_courses(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_aco_version FOREIGN KEY (approved_version_id) REFERENCES academy_course_versions(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_aco_buyer FOREIGN KEY (buyer_id) REFERENCES users(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_aco_instructor FOREIGN KEY (instructor_id) REFERENCES users(id) ON DELETE RESTRICT
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
     // Migrate: add last_seen to users for online/offline indicator
     await safeAddColumn(conn, "users", "last_seen", "TIMESTAMP NULL DEFAULT NULL");
 

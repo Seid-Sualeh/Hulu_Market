@@ -79,6 +79,8 @@ export type CourseArtworkVariant =
 
 export interface PreviewCourseItem {
   id: string;
+  courseId?: number;
+  price?: number;
   slug?: string;
   title: string;
   category: AcademyCategory;
