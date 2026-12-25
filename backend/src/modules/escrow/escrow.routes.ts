@@ -913,7 +913,9 @@ escrowRouter.patch("/orders/:id/action", requireAdmin, async (req: Request, res:
         [order.amount, order.amount, order.buyer_id]
       );
 
-      // 2. Mark channel back to active if social-media (or sync Academy refund state)
+      // 2. Mark order as cancelled first, then update channel or sync Academy refund state
+      await conn.query("UPDATE escrow_orders SET status = 'cancelled' WHERE id = ?", [orderId]);
+
       if (order.listing_type === "academy-course") {
         await syncAcademyOrderEscrowState(conn, orderId, "refunded");
       } else if (order.channel_id) {
@@ -926,9 +928,6 @@ escrowRouter.patch("/orders/:id/action", requireAdmin, async (req: Request, res:
           await conn.query("UPDATE channels SET status = 'active' WHERE id = ?", [order.channel_id]);
         }
       }
-
-      // 3. Mark order as cancelled
-      await conn.query("UPDATE escrow_orders SET status = 'cancelled' WHERE id = ?", [orderId]);
 
       // 4. Post admin message to chat
       await conn.query(

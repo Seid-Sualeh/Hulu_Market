@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import CourseTopicOverview from "@/features/academy/CourseTopicOverview";
+import { LiveCoursePhaseClient } from "@/features/academy/LiveAcademyLoaders";
 import { getPreviewCourseBySlug } from "@/features/academy/previewCourses";
 
 export default async function CoursePhaseTopicsPage({
@@ -10,11 +11,20 @@ export default async function CoursePhaseTopicsPage({
   const { slug, phaseNumber: phaseNumberParam } = await params;
   const course = getPreviewCourseBySlug(slug);
   const phaseNumber = Number(phaseNumberParam);
-  const phase = course?.phases?.find(
+
+  if (!Number.isInteger(phaseNumber) || phaseNumber <= 0) {
+    notFound();
+  }
+
+  if (!course) {
+    return <LiveCoursePhaseClient slug={slug} phaseNumber={phaseNumber} />;
+  }
+
+  const phase = course.phases?.find(
     (coursePhase) => coursePhase.phaseNumber === phaseNumber
   );
 
-  if (!course || !phase || !Number.isInteger(phaseNumber)) {
+  if (!phase) {
     notFound();
   }
 

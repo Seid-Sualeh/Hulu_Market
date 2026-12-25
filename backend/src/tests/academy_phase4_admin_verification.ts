@@ -449,7 +449,7 @@ async function run() {
       const activeInvData = await activeInvRes.json();
       assert.equal(activeInvData.investigation.diagnosisCode, "entitlement_system_not_implemented");
       assert.equal(activeInvData.investigation.status, "repair_deferred_pending_entitlement_system");
-      assert.equal(activeInvData.investigation.diagnosisDetails.entitlementSystemAvailable, false);
+      assert.equal(activeInvData.investigation.diagnosisDetails.entitlementSystemAvailable, true);
       assert.equal(activeInvData.investigation.diagnosisDetails.repairExecuted, false);
 
       // Verify audit log recorded

@@ -2,6 +2,10 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/prom
 import { pool } from "../../config/db.js";
 import { createNotification } from "../notifications/notifications.service.js";
 import { AcademyServiceError } from "./academy.service.js";
+import {
+  enqueueAcademyOutboxEvent,
+  processOutboxEventInTx,
+} from "./academyEntitlement.service.js";
 
 export type AcademyFundingState = "pending_funding" | "escrow_funded" | "released" | "refunded";
 
@@ -43,7 +47,9 @@ function mapAcademyOrderRow(row: RowDataPacket) {
     fundingState: String(row.funding_state) as AcademyFundingState,
     escrowStatus: row.escrow_status ? String(row.escrow_status) : "processing",
     entitlementSyncState: String(row.entitlement_sync_state || "pending_phase6"),
-    entitlementActive: false as const,
+    entitlementActive: row.entitlement_status
+      ? row.entitlement_status === "active"
+      : row.entitlement_sync_state === "granted",
     instructorName: row.instructor_first_name
       ? `${String(row.instructor_first_name)} ${String(row.instructor_last_name || "")}`.trim()
       : undefined,
@@ -54,7 +60,7 @@ function mapAcademyOrderRow(row: RowDataPacket) {
 
 /**
  * Idempotent Phase 6 integration hook invoked inside the DB transaction when escrow funding is confirmed.
- * In Phase 5, this records the authoritative funding-confirmed audit event without creating fake entitlements.
+ * Records the funding-confirmed audit event, enqueues the durable outbox event, and grants entitlement.
  */
 export async function emitAcademyFundingConfirmedHook(
   conn: PoolConnection,
@@ -68,27 +74,37 @@ export async function emitAcademyFundingConfirmedHook(
      LIMIT 1`,
     [event.academyCourseOrderId]
   );
-  if (existing.length > 0) {
-    return;
+  if (existing.length === 0) {
+    await conn.query(
+      `INSERT INTO academy_audit_logs (
+        actor_id, actor_role, action, target_type, target_id, target_user_id, note, metadata_json
+      ) VALUES (?, 'user', 'course_escrow_funding_confirmed', 'academy_course_order', ?, ?, ?, ?)`,
+      [
+        event.buyerId,
+        event.academyCourseOrderId,
+        event.buyerId,
+        `Escrow order #${event.escrowOrderId} funded (${event.amount} ETB); creating entitlement.`,
+        JSON.stringify(event),
+      ]
+    );
   }
 
-  await conn.query(
-    `INSERT INTO academy_audit_logs (
-      actor_id, actor_role, action, target_type, target_id, target_user_id, note, metadata_json
-    ) VALUES (?, 'user', 'course_escrow_funding_confirmed', 'academy_course_order', ?, ?, ?, ?)`,
-    [
-      event.buyerId,
-      event.academyCourseOrderId,
-      event.buyerId,
-      `Escrow order #${event.escrowOrderId} funded (${event.amount} ETB); awaiting Phase 6 entitlement sync.`,
-      JSON.stringify(event),
-    ]
-  );
+  const outboxId = await enqueueAcademyOutboxEvent(conn, {
+    eventKey: event.idempotencyKey || `escrow_funded_${event.escrowOrderId}`,
+    eventType: "funding_confirmed",
+    academyCourseOrderId: event.academyCourseOrderId,
+    escrowOrderId: event.escrowOrderId,
+    payload: event as unknown as Record<string, unknown>,
+  });
+  if (outboxId) {
+    await processOutboxEventInTx(conn, outboxId);
+  }
 }
 
 /**
  * Keeps `academy_course_orders.funding_state` synchronized when an `academy-course` escrow order
  * is released (`approve` / `close`) or cancelled/refunded (`cancel`) in `escrow.routes.ts`.
+ * On confirmed refund, enqueues & processes `refund_confirmed` to revoke active entitlement.
  */
 export async function syncAcademyOrderEscrowState(
   conn: PoolConnection,
@@ -96,7 +112,7 @@ export async function syncAcademyOrderEscrowState(
   nextFundingState: "released" | "refunded"
 ): Promise<void> {
   const [rows] = await conn.query<RowDataPacket[]>(
-    `SELECT id, buyer_id, course_id, funding_state
+    `SELECT id, buyer_id, course_id, funding_state, entitlement_sync_state
      FROM academy_course_orders
      WHERE escrow_order_id = ?
      LIMIT 1
@@ -108,13 +124,32 @@ export async function syncAcademyOrderEscrowState(
   const order = rows[0];
   if (order.funding_state === nextFundingState) return;
 
-  const nextSyncState = nextFundingState === "refunded" ? "revoked" : order.entitlement_sync_state;
+  const nextSyncState =
+    nextFundingState === "refunded" ? "revoked" : String(order.entitlement_sync_state || "granted");
   await conn.query(
     `UPDATE academy_course_orders
      SET funding_state = ?, entitlement_sync_state = ?
      WHERE id = ?`,
-    [nextFundingState, nextSyncState || "pending_phase6", order.id]
+    [nextFundingState, nextSyncState, order.id]
   );
+
+  if (nextFundingState === "refunded") {
+    const outboxId = await enqueueAcademyOutboxEvent(conn, {
+      eventKey: `escrow_refunded_${escrowOrderId}`,
+      eventType: "refund_confirmed",
+      academyCourseOrderId: Number(order.id),
+      escrowOrderId,
+      payload: {
+        escrowOrderId,
+        academyCourseOrderId: Number(order.id),
+        buyerId: Number(order.buyer_id),
+        courseId: Number(order.course_id),
+      },
+    });
+    if (outboxId) {
+      await processOutboxEventInTx(conn, outboxId);
+    }
+  }
 }
 
 export async function purchaseAcademyCourse(params: {
@@ -406,9 +441,10 @@ export async function listBuyerAcademyPurchases(buyerId: number) {
 
 export async function getBuyerCoursePurchaseStatus(courseId: number, buyerId: number) {
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT aco.*, eo.status AS escrow_status
+    `SELECT aco.*, eo.status AS escrow_status, ace.status AS entitlement_status
      FROM academy_course_orders aco
      JOIN escrow_orders eo ON aco.escrow_order_id = eo.id
+     LEFT JOIN academy_course_entitlements ace ON ace.academy_course_order_id = aco.id
      WHERE aco.course_id = ?
        AND aco.buyer_id = ?
        AND aco.funding_state IN ('pending_funding', 'escrow_funded', 'released')
@@ -423,7 +459,7 @@ export async function getBuyerCoursePurchaseStatus(courseId: number, buyerId: nu
       fundingState: null,
       escrowStatus: null,
       escrowOrderId: null,
-      entitlementActive: false as const,
+      entitlementActive: false,
     };
   }
   const r = rows[0];
@@ -433,6 +469,6 @@ export async function getBuyerCoursePurchaseStatus(courseId: number, buyerId: nu
     fundingState: String(r.funding_state) as AcademyFundingState,
     escrowStatus: String(r.escrow_status),
     escrowOrderId: Number(r.escrow_order_id),
-    entitlementActive: false as const,
+    entitlementActive: r.entitlement_status === "active",
   };
 }

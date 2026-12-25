@@ -1003,6 +1003,64 @@ export async function initDatabase(): Promise<boolean> {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
+    // 31. Hulu Market Academy: Authoritative Course Entitlements (Phase 6)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS academy_course_entitlements (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        buyer_id INT NOT NULL,
+        course_id INT NOT NULL,
+        academy_course_order_id INT NOT NULL,
+        escrow_order_id INT NOT NULL,
+        purchased_version_id INT NOT NULL,
+        status ENUM('active', 'revoked_refund', 'suspended') NOT NULL DEFAULT 'active',
+        active_entitlement_key VARCHAR(100) GENERATED ALWAYS AS (
+          CASE WHEN status = 'active' THEN CONCAT(buyer_id, ':', course_id) ELSE NULL END
+        ) STORED,
+        funding_event_ref VARCHAR(120) NOT NULL,
+        revoked_by INT NULL DEFAULT NULL,
+        revoked_at TIMESTAMP NULL DEFAULT NULL,
+        revocation_reason TEXT NULL DEFAULT NULL,
+        suspended_by INT NULL DEFAULT NULL,
+        suspended_at TIMESTAMP NULL DEFAULT NULL,
+        suspension_reason TEXT NULL DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_ace_aco (academy_course_order_id),
+        UNIQUE KEY uq_ace_eo (escrow_order_id),
+        UNIQUE KEY uq_ace_active_buyer_course (active_entitlement_key),
+        INDEX idx_ace_buyer_status (buyer_id, status),
+        INDEX idx_ace_course_status (course_id, status),
+        CONSTRAINT fk_ace_buyer FOREIGN KEY (buyer_id) REFERENCES users(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_ace_course FOREIGN KEY (course_id) REFERENCES academy_courses(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_ace_aco FOREIGN KEY (academy_course_order_id) REFERENCES academy_course_orders(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_ace_eo FOREIGN KEY (escrow_order_id) REFERENCES escrow_orders(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_ace_version FOREIGN KEY (purchased_version_id) REFERENCES academy_course_versions(id) ON DELETE RESTRICT
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 32. Hulu Market Academy: Transactional Entitlement Outbox (Phase 6)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS academy_entitlement_outbox (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        event_key VARCHAR(120) NOT NULL,
+        event_type ENUM('funding_confirmed', 'refund_confirmed') NOT NULL,
+        academy_course_order_id INT NOT NULL,
+        escrow_order_id INT NOT NULL,
+        payload_json TEXT NOT NULL,
+        status ENUM('pending', 'processed', 'failed') NOT NULL DEFAULT 'pending',
+        attempts INT NOT NULL DEFAULT 0,
+        last_error VARCHAR(500) NULL DEFAULT NULL,
+        processed_at TIMESTAMP NULL DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_aeo_event_key (event_key),
+        INDEX idx_aeo_status (status, created_at),
+        INDEX idx_aeo_aco (academy_course_order_id),
+        CONSTRAINT fk_aeo_aco FOREIGN KEY (academy_course_order_id) REFERENCES academy_course_orders(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_aeo_eo FOREIGN KEY (escrow_order_id) REFERENCES escrow_orders(id) ON DELETE RESTRICT
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
     // Migrate: add last_seen to users for online/offline indicator
     await safeAddColumn(conn, "users", "last_seen", "TIMESTAMP NULL DEFAULT NULL");
 

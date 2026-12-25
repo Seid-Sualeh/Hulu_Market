@@ -68,6 +68,14 @@ import {
   listBuyerAcademyPurchases,
   purchaseAcademyCourse,
 } from "./academyPurchase.service.js";
+import {
+  authorizeAndLoadCourseResource,
+  checkBuyerCourseAccess,
+  getAuthorizedCourseCurriculum,
+  getAuthorizedLessonDetail,
+  listBuyerEntitlements,
+  retryPendingAcademyEntitlementEvents,
+} from "./academyEntitlement.service.js";
 import { ACADEMY_EXPERTISE_CATEGORIES } from "./academy.types.js";
 
 const tempUploadDir = path.resolve("storage/tmp_uploads");
@@ -1211,6 +1219,136 @@ academyRouter.get(
       });
     } catch (err) {
       handleAcademyError(res, err, "CoursePurchaseStatus");
+    }
+  }
+);
+
+// ============================================================================
+// PHASE 6: COURSE ENTITLEMENTS & SECURE LEARNING ACCESS
+// ============================================================================
+
+academyRouter.get(
+  "/entitlements/my",
+  authenticateToken,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const entitlements = await listBuyerEntitlements(req.user!.id);
+      res.json({ success: true, entitlements });
+    } catch (err) {
+      handleAcademyError(res, err, "MyEntitlements");
+    }
+  }
+);
+
+academyRouter.get(
+  "/courses/:courseId/access",
+  authenticateToken,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      if (!courseId) {
+        res.status(400).json({ success: false, error: "Invalid course ID." });
+        return;
+      }
+      const access = await checkBuyerCourseAccess(courseId, req.user!.id);
+      res.json({ success: true, ...access });
+    } catch (err) {
+      handleAcademyError(res, err, "CourseAccessCheck");
+    }
+  }
+);
+
+academyRouter.get(
+  "/learn/:slug",
+  authenticateToken,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const slug = String(req.params.slug || "").trim().toLowerCase();
+      if (!slug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
+        res.status(400).json({ success: false, error: "Invalid course slug." });
+        return;
+      }
+      const role = req.user?.role === "admin" ? "admin" : "user";
+      const course = await getAuthorizedCourseCurriculum(slug, req.user!.id, role);
+      res.json({ success: true, course });
+    } catch (err) {
+      handleAcademyError(res, err, "LearnCourseCurriculum");
+    }
+  }
+);
+
+academyRouter.get(
+  "/learn/:slug/phases/:phaseNumber/topics/:topicNumber/videos/:videoNumber",
+  authenticateToken,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const slug = String(req.params.slug || "").trim().toLowerCase();
+      const phaseNumber = parsePositiveId(req.params.phaseNumber);
+      const topicNumber = parsePositiveId(req.params.topicNumber);
+      const videoNumber = parsePositiveId(req.params.videoNumber);
+
+      if (!slug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || !phaseNumber || !topicNumber || !videoNumber) {
+        res.status(400).json({ success: false, error: "Invalid lesson path parameters." });
+        return;
+      }
+      const role = req.user?.role === "admin" ? "admin" : "user";
+      const lesson = await getAuthorizedLessonDetail({
+        slug,
+        phaseNumber,
+        topicNumber,
+        videoNumber,
+        userId: req.user!.id,
+        userRole: role,
+      });
+      res.json({ success: true, lesson });
+    } catch (err) {
+      handleAcademyError(res, err, "LearnVideoLesson");
+    }
+  }
+);
+
+academyRouter.get(
+  "/learn/:courseId/resources/:resourceId/download",
+  authenticateToken,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      const resourceId = parsePositiveId(req.params.resourceId);
+      if (!courseId || !resourceId) {
+        res.status(400).json({ success: false, error: "Invalid course or resource ID." });
+        return;
+      }
+      const role = req.user?.role === "admin" ? "admin" : "user";
+      const file = await authorizeAndLoadCourseResource({
+        courseId,
+        resourceId,
+        userId: req.user!.id,
+        userRole: role,
+      });
+
+      const safeDownloadName = file.originalFilename.replace(/["\\\r\n]/g, "_");
+      res.setHeader("Content-Type", file.mimeType);
+      res.setHeader("Content-Disposition", `attachment; filename="${safeDownloadName}"`);
+      res.setHeader("Content-Length", String(file.buffer.length));
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "private, no-store, max-age=0");
+      res.send(file.buffer);
+    } catch (err) {
+      handleAcademyError(res, err, "DownloadCourseResource");
+    }
+  }
+);
+
+academyRouter.post(
+  "/admin/entitlements/retry-outbox",
+  requireAdmin,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const limit = req.body?.limit ? Number(req.body.limit) : 50;
+      const result = await retryPendingAcademyEntitlementEvents(limit);
+      res.json({ success: true, ...result });
+    } catch (err) {
+      handleAcademyError(res, err, "AdminRetryOutbox");
     }
   }
 );

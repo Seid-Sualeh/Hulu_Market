@@ -249,8 +249,8 @@ async function run() {
       assert.equal(data.purchase.instructorId, instructor.id);
       assert.equal(data.purchase.price, 1500);
       assert.equal(data.purchase.fundingState, "escrow_funded");
-      assert.equal(data.purchase.entitlementSyncState, "pending_phase6");
-      assert.equal(data.purchase.entitlementActive, false);
+      assert.equal(data.purchase.entitlementSyncState, "granted");
+      assert.equal(data.purchase.entitlementActive, true);
 
       buyerAOrderId = data.escrowOrderId;
       buyerAAcademyOrderId = data.purchase.id;
@@ -475,6 +475,14 @@ async function run() {
   } finally {
     if (createdEscrowOrderIds.length > 0) {
       const eoPlaceholders = createdEscrowOrderIds.map(() => "?").join(",");
+      await pool.query(
+        `DELETE FROM academy_entitlement_outbox WHERE escrow_order_id IN (${eoPlaceholders})`,
+        createdEscrowOrderIds
+      );
+      await pool.query(
+        `DELETE FROM academy_course_entitlements WHERE escrow_order_id IN (${eoPlaceholders})`,
+        createdEscrowOrderIds
+      );
       await pool.query(
         `DELETE FROM academy_course_orders WHERE escrow_order_id IN (${eoPlaceholders})`,
         createdEscrowOrderIds

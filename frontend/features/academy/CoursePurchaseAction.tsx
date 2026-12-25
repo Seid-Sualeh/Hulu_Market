@@ -100,7 +100,7 @@ export default function CoursePurchaseAction({
       setEscrowOrderId(data.escrowOrderId ?? null);
       setState("purchased");
       setFeedback(
-        `Escrow order #${data.escrowOrderId} funded (${price ?? ""} ETB). Course access will unlock once Phase 6 entitlements are enabled.`
+        `Escrow order #${data.escrowOrderId} funded (${price ?? ""} ETB). Course access is now unlocked!`
       );
     } catch {
       setState("idle");

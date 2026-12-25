@@ -1,5 +1,5 @@
-import { notFound } from "next/navigation";
 import CourseOverview from "@/features/academy/CourseOverview";
+import { LiveCourseOverviewClient } from "@/features/academy/LiveAcademyLoaders";
 import { getPreviewCourseBySlug } from "@/features/academy/previewCourses";
 
 export default async function CourseOverviewPage({
@@ -11,7 +11,7 @@ export default async function CourseOverviewPage({
   const course = getPreviewCourseBySlug(slug);
 
   if (!course) {
-    notFound();
+    return <LiveCourseOverviewClient slug={slug} />;
   }
 
   return <CourseOverview course={course} />;
