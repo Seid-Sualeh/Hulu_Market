@@ -55,6 +55,13 @@ import {
   withdrawPendingSubmission,
   withdrawPublishedCourse,
 } from "./academyModeration.service.js";
+import {
+  getAdminInstructorDetails,
+  getInstructorCourseReport,
+  investigateCourseAccess,
+  listAccessInvestigations,
+  listAdminInstructors,
+} from "./academyAdmin.service.js";
 import { ACADEMY_EXPERTISE_CATEGORIES } from "./academy.types.js";
 
 const tempUploadDir = path.resolve("storage/tmp_uploads");
@@ -984,6 +991,144 @@ academyRouter.post(
       });
     } catch (err) {
       handleAcademyError(res, err, "AdminRejectCourseVersion");
+    }
+  }
+);
+
+// ============================================================================
+// PHASE 4: INSTRUCTOR MANAGEMENT, REPORTING & ACCESS INVESTIGATION
+// ============================================================================
+
+// Instructor self-reporting (returns only authenticated instructor's own course counts)
+academyRouter.get(
+  "/instructor/reports/summary",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const report = await getInstructorCourseReport(req.user!.id);
+      res.json({ success: true, report });
+    } catch (err) {
+      handleAcademyError(res, err, "SelfInstructorReport");
+    }
+  }
+);
+
+// Admin: list & search approved/suspended instructors
+academyRouter.get(
+  "/admin/instructors",
+  requireAdmin,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const status = typeof req.query.status === "string" ? req.query.status.trim() : undefined;
+      if (status && !["approved", "suspended", "all"].includes(status)) {
+        res.status(400).json({ success: false, error: "Invalid instructor status filter." });
+        return;
+      }
+      const search = typeof req.query.search === "string" ? req.query.search : undefined;
+      const page = req.query.page ? Number(req.query.page) : 1;
+      const limit = req.query.limit ? Number(req.query.limit) : 20;
+
+      const data = await listAdminInstructors({
+        status: status === "all" ? undefined : status,
+        search,
+        page,
+        limit,
+      });
+      res.json({ success: true, ...data });
+    } catch (err) {
+      handleAcademyError(res, err, "AdminListInstructors");
+    }
+  }
+);
+
+// Admin: inspect individual instructor profile, application history, courses, report & audit logs
+academyRouter.get(
+  "/admin/instructors/:userId",
+  requireAdmin,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const userId = parsePositiveId(req.params.userId);
+      if (!userId) {
+        res.status(400).json({ success: false, error: "Invalid instructor user ID." });
+        return;
+      }
+      const details = await getAdminInstructorDetails(userId);
+      res.json({ success: true, ...details });
+    } catch (err) {
+      handleAcademyError(res, err, "AdminGetInstructorDetails");
+    }
+  }
+);
+
+// Admin: instructor-level reporting
+academyRouter.get(
+  "/admin/instructors/:userId/report",
+  requireAdmin,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const userId = parsePositiveId(req.params.userId);
+      if (!userId) {
+        res.status(400).json({ success: false, error: "Invalid instructor user ID." });
+        return;
+      }
+      const report = await getInstructorCourseReport(userId);
+      res.json({ success: true, report });
+    } catch (err) {
+      handleAcademyError(res, err, "AdminInstructorReport");
+    }
+  }
+);
+
+// Admin: investigate reported course-access issue (read-only diagnosis, repair deferred to Phase 5)
+academyRouter.post(
+  "/admin/access-investigations",
+  requireAdmin,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const buyerId = parsePositiveId(req.body?.buyerId);
+      const courseId = parsePositiveId(req.body?.courseId);
+      const orderId =
+        req.body?.orderId !== undefined && req.body?.orderId !== null
+          ? parsePositiveId(req.body.orderId)
+          : null;
+      if (!buyerId || !courseId) {
+        res.status(400).json({ success: false, error: "Valid buyerId and courseId are required." });
+        return;
+      }
+      const issueSummary = typeof req.body?.issueSummary === "string" ? req.body.issueSummary : "";
+      const investigation = await investigateCourseAccess({
+        buyerId,
+        courseId,
+        orderId,
+        issueSummary,
+        adminUserId: req.user!.id,
+      });
+      res.status(201).json({ success: true, investigation });
+    } catch (err) {
+      handleAcademyError(res, err, "AdminAccessInvestigation");
+    }
+  }
+);
+
+academyRouter.get(
+  "/admin/access-investigations",
+  requireAdmin,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = req.query.courseId ? parsePositiveId(req.query.courseId) ?? undefined : undefined;
+      const buyerId = req.query.buyerId ? parsePositiveId(req.query.buyerId) ?? undefined : undefined;
+      const status = typeof req.query.status === "string" ? req.query.status.trim() : undefined;
+      const investigations = await listAccessInvestigations({
+        courseId,
+        buyerId,
+        status,
+        page: req.query.page ? Number(req.query.page) : 1,
+        limit: req.query.limit ? Number(req.query.limit) : 20,
+      });
+      res.json({ success: true, investigations });
+    } catch (err) {
+      handleAcademyError(res, err, "AdminListAccessInvestigations");
     }
   }
 );
