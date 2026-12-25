@@ -102,13 +102,21 @@ export default function InstructorDashboardView() {
             </p>
           </div>
         </div>
-        <Link
-          href="/educational-videos"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.03] px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-[#D4AF37]/50 hover:text-[#D4AF37] transition"
-        >
-          <ArrowLeft size={14} />
-          <span>Academy Catalogue</span>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/sell"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#D4AF37] px-3.5 py-2 text-xs font-bold text-[#0B0F17] hover:bg-[#e3c04f] transition"
+          >
+            <span>Create / Edit Course</span>
+          </Link>
+          <Link
+            href="/educational-videos"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.03] px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-[#D4AF37]/50 hover:text-[#D4AF37] transition"
+          >
+            <ArrowLeft size={14} />
+            <span>Academy Catalogue</span>
+          </Link>
+        </div>
       </header>
 
       {loading ? (
@@ -116,9 +124,17 @@ export default function InstructorDashboardView() {
           <Loader2 className="animate-spin text-[#D4AF37]" size={28} />
         </div>
       ) : error || !data ? (
-        <section className="rounded-2xl border border-[#263342] bg-[#17212D] p-8 text-center space-y-3">
+        <section className="rounded-2xl border border-[#263342] bg-[#17212D] p-8 text-center space-y-4">
           <ShieldAlert size={26} className="mx-auto text-[#D4AF37]" />
           <p className="text-sm text-slate-200">{error || "Instructor dashboard unavailable."}</p>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Link
+              href="/educational-videos/become-instructor"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#D4AF37] px-4 py-2 text-xs font-bold text-[#0B0F17] hover:bg-[#e3c04f] transition"
+            >
+              Apply / Check Application Status
+            </Link>
+          </div>
         </section>
       ) : (
         <>

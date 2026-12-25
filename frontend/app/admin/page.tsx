@@ -19,6 +19,7 @@ import {
   Eye,
   FileText,
   Filter,
+  GraduationCap,
   Inbox,
   Layers,
   Lock,
@@ -47,6 +48,7 @@ import { fetchBackend, resolveImageUrl } from "@/lib/api";
 import ConfirmModal, { type ConfirmModalVariant } from "@/components/ui/ConfirmModal";
 import ToastBanner, { useToast } from "@/components/ui/ToastBanner";
 import AdminHelpCenterPanel from "@/features/help/AdminHelpCenterPanel";
+import AdminAcademyDashboardView from "@/features/academy/AdminAcademyDashboardView";
 
 function formatUploadUrl(url?: string | null): string {
   return resolveImageUrl(url);
@@ -65,7 +67,7 @@ function formatRelativeTime(value?: string | null): string {
   return `${Math.floor(elapsedHours / 24)}d ago`;
 }
 
-type AdminTab = "overview" | "approvals" | "inbox" | "disputes" | "users" | "channels" | "transactions" | "help";
+type AdminTab = "overview" | "approvals" | "inbox" | "disputes" | "users" | "channels" | "transactions" | "help" | "academy";
 
 interface AdminStats {
   totalUsers: number;
@@ -1149,6 +1151,7 @@ export default function AdminDashboardPage() {
           { id: "channels", label: "Channels", icon: Layers, badge: null },
           { id: "transactions", label: "Transactions", icon: Wallet, badge: (pendingDeposits.length + pendingWithdrawals.length) || null },
           { id: "help", label: "Help Center", icon: BookOpen, badge: null },
+          { id: "academy", label: "Academy", icon: GraduationCap, badge: null },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -2697,6 +2700,9 @@ export default function AdminDashboardPage() {
 
       {/* TAB 7: HELP CENTER MANAGEMENT (Phase 3) */}
       {activeTab === "help" && <AdminHelpCenterPanel />}
+
+      {/* TAB 8: HULU MARKET ACADEMY ADMINISTRATION */}
+      {activeTab === "academy" && <AdminAcademyDashboardView />}
 
       {/* Modal: Publish Channel */}
       {newChannelModal && (

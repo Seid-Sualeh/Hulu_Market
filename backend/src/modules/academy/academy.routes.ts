@@ -117,9 +117,57 @@ async function safeUnlink(filePath?: string): Promise<void> {
   }
 }
 
+const academyPurchaseLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  validate: { keyGeneratorIpFallback: false },
+  keyGenerator: (req: Request): string =>
+    req.user?.id ? `acad_buy_user_${req.user.id}` : req.ip || "unknown",
+  message: {
+    success: false,
+    error: "Too many course purchase attempts. Please wait a few minutes before trying again.",
+  },
+});
+
+const academyResourceDownloadLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  validate: { keyGeneratorIpFallback: false },
+  keyGenerator: (req: Request): string =>
+    req.user?.id ? `acad_dl_user_${req.user.id}` : req.ip || "unknown",
+  message: {
+    success: false,
+    error: "Too many resource download requests. Please wait a moment and try again.",
+  },
+});
+
+const academyProgressLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute (normal playback syncs every ~12s => ~5/min)
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  validate: { keyGeneratorIpFallback: false },
+  keyGenerator: (req: Request): string =>
+    req.user?.id ? `acad_prog_user_${req.user.id}` : req.ip || "unknown",
+  message: {
+    success: false,
+    error: "Too many progress updates. Please wait a moment and try again.",
+  },
+});
+
 function parsePositiveId(raw: unknown): number | null {
-  const num = parseInt(String(raw ?? ""), 10);
-  return Number.isInteger(num) && num > 0 ? num : null;
+  if (typeof raw === "number") {
+    return Number.isSafeInteger(raw) && raw > 0 ? raw : null;
+  }
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) return null;
+  const num = Number(trimmed);
+  return Number.isSafeInteger(num) && num > 0 ? num : null;
 }
 
 export const academyRouter = Router();
@@ -1099,6 +1147,7 @@ academyRouter.get(
         res.status(400).json({ success: false, error: "Invalid instructor user ID." });
         return;
       }
+      await ensureInstructorProfileExists(userId);
       const report = await getInstructorCourseReport(userId);
       res.json({ success: true, report });
     } catch (err) {
@@ -1115,10 +1164,15 @@ academyRouter.post(
     try {
       const buyerId = parsePositiveId(req.body?.buyerId);
       const courseId = parsePositiveId(req.body?.courseId);
-      const orderId =
-        req.body?.orderId !== undefined && req.body?.orderId !== null
-          ? parsePositiveId(req.body.orderId)
-          : null;
+      let orderId: number | null = null;
+      if (req.body?.orderId !== undefined && req.body?.orderId !== null && req.body?.orderId !== "") {
+        const parsedOrderId = parsePositiveId(req.body.orderId);
+        if (!parsedOrderId) {
+          res.status(400).json({ success: false, error: "Invalid orderId." });
+          return;
+        }
+        orderId = parsedOrderId;
+      }
       if (!buyerId || !courseId) {
         res.status(400).json({ success: false, error: "Valid buyerId and courseId are required." });
         return;
@@ -1143,9 +1197,42 @@ academyRouter.get(
   requireAdmin,
   async (req: Request, res: Response): Promise<void> => {
     try {
-      const courseId = req.query.courseId ? parsePositiveId(req.query.courseId) ?? undefined : undefined;
-      const buyerId = req.query.buyerId ? parsePositiveId(req.query.buyerId) ?? undefined : undefined;
-      const status = typeof req.query.status === "string" ? req.query.status.trim() : undefined;
+      let courseId: number | undefined;
+      if (req.query.courseId !== undefined && req.query.courseId !== "") {
+        const parsedCourseId = parsePositiveId(req.query.courseId);
+        if (!parsedCourseId) {
+          res.status(400).json({ success: false, error: "Invalid courseId filter." });
+          return;
+        }
+        courseId = parsedCourseId;
+      }
+
+      let buyerId: number | undefined;
+      if (req.query.buyerId !== undefined && req.query.buyerId !== "") {
+        const parsedBuyerId = parsePositiveId(req.query.buyerId);
+        if (!parsedBuyerId) {
+          res.status(400).json({ success: false, error: "Invalid buyerId filter." });
+          return;
+        }
+        buyerId = parsedBuyerId;
+      }
+
+      const rawStatus = typeof req.query.status === "string" ? req.query.status.trim() : undefined;
+      if (
+        rawStatus &&
+        ![
+          "open",
+          "diagnosed",
+          "repair_deferred_pending_entitlement_system",
+          "closed",
+          "all",
+        ].includes(rawStatus)
+      ) {
+        res.status(400).json({ success: false, error: "Invalid investigation status filter." });
+        return;
+      }
+      const status = rawStatus === "all" ? undefined : rawStatus;
+
       const investigations = await listAccessInvestigations({
         courseId,
         buyerId,
@@ -1167,6 +1254,7 @@ academyRouter.get(
 academyRouter.post(
   "/courses/:courseId/purchase",
   authenticateToken,
+  academyPurchaseLimiter,
   async (req: Request, res: Response): Promise<void> => {
     try {
       const courseId = parsePositiveId(req.params.courseId);
@@ -1323,6 +1411,7 @@ academyRouter.get(
 academyRouter.get(
   "/learn/:courseId/resources/:resourceId/download",
   authenticateToken,
+  academyResourceDownloadLimiter,
   async (req: Request, res: Response): Promise<void> => {
     try {
       const courseId = parsePositiveId(req.params.courseId);
@@ -1447,6 +1536,7 @@ academyRouter.get(
 academyRouter.put(
   "/learn/:courseId/videos/:videoId/progress",
   authenticateToken,
+  academyProgressLimiter,
   async (req: Request, res: Response): Promise<void> => {
     try {
       const courseId = parsePositiveId(req.params.courseId);

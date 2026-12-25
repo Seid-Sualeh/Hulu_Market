@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAuth, isUserSignedIn } from "@/lib/auth";
 import { fetchBackend, resolveImageUrl } from "@/lib/api";
+import AcademyCourseAuthoringForm from "@/features/academy/AcademyCourseAuthoringForm";
 import {
   AlertCircle,
   ArrowRight,
@@ -1742,10 +1743,16 @@ function SellPageInner() {
         </form>
       )}
 
+      {/* ACADEMY / EDUCATIONAL VIDEOS COURSE AUTHORING FORM */}
+      {!submitted && selectedMarketplace === "educational-videos" && (
+        <AcademyCourseAuthoringForm />
+      )}
+
       {/* OTHER CATEGORIES FALLBACK FORM */}
       {!submitted &&
         selectedMarketplace !== "social-media" &&
-        selectedMarketplace !== "ebooks-digital" && (
+        selectedMarketplace !== "ebooks-digital" &&
+        selectedMarketplace !== "educational-videos" && (
         <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-6">
           <div className="space-y-5 rounded-2xl border border-amber-500/20 bg-gradient-to-br from-[#121b2a] to-[#10151e] p-4 shadow-md sm:space-y-6 sm:p-6">
             <div className="flex flex-col gap-3 border-b border-white/[0.06] pb-4 sm:flex-row sm:items-center sm:justify-between">
