@@ -76,6 +76,12 @@ import {
   listBuyerEntitlements,
   retryPendingAcademyEntitlementEvents,
 } from "./academyEntitlement.service.js";
+import {
+  getAdminAcademyDashboard,
+  getBuyerAcademyDashboard,
+  getInstructorAcademyDashboard,
+  listAdminEntitlements,
+} from "./academyDashboard.service.js";
 import { ACADEMY_EXPERTISE_CATEGORIES } from "./academy.types.js";
 
 const tempUploadDir = path.resolve("storage/tmp_uploads");
@@ -1349,6 +1355,80 @@ academyRouter.post(
       res.json({ success: true, ...result });
     } catch (err) {
       handleAcademyError(res, err, "AdminRetryOutbox");
+    }
+  }
+);
+
+// ============================================================================
+// PHASE 7: BUYER, INSTRUCTOR & ADMIN ACADEMY DASHBOARDS
+// ============================================================================
+
+academyRouter.get(
+  "/dashboard/buyer",
+  authenticateToken,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const dashboard = await getBuyerAcademyDashboard(req.user!.id);
+      res.json({ success: true, ...dashboard });
+    } catch (err) {
+      handleAcademyError(res, err, "BuyerDashboard");
+    }
+  }
+);
+
+academyRouter.get(
+  "/dashboard/instructor",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const page = req.query.page ? Number(req.query.page) : 1;
+      const limit = req.query.limit ? Number(req.query.limit) : 20;
+      const dashboard = await getInstructorAcademyDashboard(req.user!.id, { page, limit });
+      res.json({ success: true, ...dashboard });
+    } catch (err) {
+      handleAcademyError(res, err, "InstructorDashboard");
+    }
+  }
+);
+
+academyRouter.get(
+  "/admin/dashboard",
+  requireAdmin,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const page = req.query.page ? Number(req.query.page) : 1;
+      const limit = req.query.limit ? Number(req.query.limit) : 20;
+      const dashboard = await getAdminAcademyDashboard({ page, limit });
+      res.json({ success: true, ...dashboard });
+    } catch (err) {
+      handleAcademyError(res, err, "AdminDashboard");
+    }
+  }
+);
+
+academyRouter.get(
+  "/admin/entitlements",
+  requireAdmin,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const status = typeof req.query.status === "string" ? req.query.status.trim() : undefined;
+      if (status && !["active", "revoked_refund", "suspended", "all"].includes(status)) {
+        res.status(400).json({ success: false, error: "Invalid entitlement status filter." });
+        return;
+      }
+      const courseId = req.query.courseId ? parsePositiveId(req.query.courseId) ?? undefined : undefined;
+      const page = req.query.page ? Number(req.query.page) : 1;
+      const limit = req.query.limit ? Number(req.query.limit) : 20;
+      const data = await listAdminEntitlements({
+        status: status === "all" ? undefined : status,
+        courseId,
+        page,
+        limit,
+      });
+      res.json({ success: true, ...data });
+    } catch (err) {
+      handleAcademyError(res, err, "AdminListEntitlements");
     }
   }
 );

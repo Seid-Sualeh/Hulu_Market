@@ -107,6 +107,13 @@ export default function CourseCataloguePreview() {
 
           <nav aria-label="Academy navigation" className="flex items-center gap-2 w-full sm:w-auto">
             <Link
+              href="/educational-videos/my-learning"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#159B87]/40 bg-[#159B87]/10 px-3.5 py-2 text-xs font-semibold text-[#38D4BC] hover:border-[#159B87] transition"
+            >
+              <BookOpen size={14} />
+              <span>My Learning</span>
+            </Link>
+            <Link
               href="/marketplace"
               className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.03] px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-[#D4AF37]/50 hover:text-[#D4AF37] transition"
             >
