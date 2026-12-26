@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth";
 import { fetchBackend } from "@/lib/api";
+import AcademyCourseAuthoringForm from "@/features/academy/AcademyCourseAuthoringForm";
+import BecomeInstructorView from "@/features/academy/BecomeInstructorView";
+import InstructorDashboardView from "@/features/academy/InstructorDashboardView";
 import {
   ArrowDownLeft,
   ArrowRight,
@@ -12,13 +15,12 @@ import {
   Clock,
   CreditCard,
   FileText,
+  GraduationCap,
   Hourglass,
   Layers,
   Lock,
-  Plus,
   RefreshCw,
   ShieldCheck,
-  ShoppingBag,
   TrendingUp,
   Tv,
   Wallet,
@@ -139,8 +141,43 @@ export default function DashboardView() {
   const [recentChannels, setRecentChannels] = useState<RecentChannel[]>([]);
   const [recentEscrows, setRecentEscrows] = useState<RecentEscrow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activeSection, setActiveSection] = useState<"overview" | "academy">("overview");
+  const [academyAccess, setAcademyAccess] = useState<"checking" | "instructor" | "applicant">("checking");
+  const [selectedAcademyCourse, setSelectedAcademyCourse] = useState<number | null>(null);
 
-  const fetchUserData = async () => {
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("section") === "academy") {
+      // Reflect the server-provided legacy redirect query in the selected dashboard section.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setActiveSection("academy");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeSection !== "academy") return;
+    let active = true;
+    fetchBackend("/academy/instructor/me")
+      .then((res) => {
+        if (active) setAcademyAccess(res.ok ? "instructor" : "applicant");
+      })
+      .catch(() => {
+        if (active) setAcademyAccess("applicant");
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeSection]);
+
+  const changeSection = (section: "overview" | "academy") => {
+    setActiveSection(section);
+    if (section === "academy") setAcademyAccess("checking");
+    const url = new URL(window.location.href);
+    if (section === "academy") url.searchParams.set("section", "academy");
+    else url.searchParams.delete("section");
+    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+  };
+
+  const fetchUserData = useCallback(async () => {
     if (!user?.id) return;
     setLoading(true);
     try {
@@ -166,11 +203,13 @@ export default function DashboardView() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [refreshUser, user]);
 
   useEffect(() => {
+    // Fetch dashboard data when the authenticated user changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchUserData();
-  }, [user?.id]);
+  }, [fetchUserData]);
 
   const availableBalance = statsData.balance ?? user?.balance ?? 0;
   const lockedBalance = statsData.lockedBalance ?? 0;
@@ -178,6 +217,59 @@ export default function DashboardView() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-20 animate-in fade-in duration-200">
+      <nav aria-label="Dashboard sections" className="flex flex-wrap gap-2 rounded-2xl border border-slate-800 bg-[#0c121e] p-2">
+        <button
+          type="button"
+          onClick={() => changeSection("overview")}
+          aria-current={activeSection === "overview" ? "page" : undefined}
+          className={`rounded-xl px-4 py-2 text-xs font-bold transition ${activeSection === "overview" ? "bg-[#D4AF37] text-[#0B0F17]" : "text-slate-300 hover:bg-white/5"}`}
+        >
+          Overview
+        </button>
+        <button
+          type="button"
+          onClick={() => changeSection("academy")}
+          aria-current={activeSection === "academy" ? "page" : undefined}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${activeSection === "academy" ? "bg-[#D4AF37] text-[#0B0F17]" : "text-slate-300 hover:bg-white/5"}`}
+        >
+          <GraduationCap size={15} />
+          Academy
+        </button>
+      </nav>
+
+      {activeSection === "academy" ? (
+        <section className="space-y-6" aria-label="Academy dashboard">
+          <header className="rounded-2xl border border-[#D4AF37]/30 bg-[#111923] p-5">
+            <h1 className="text-xl font-bold text-white">Academy</h1>
+            <p className="mt-1 text-sm text-slate-400">
+              Learn as a buyer or manage your instructor application, courses, and curriculum.
+            </p>
+            <Link href="/educational-videos" className="mt-3 inline-flex text-xs font-semibold text-[#D4AF37] hover:text-[#e3c04f]">
+              Browse Academy courses
+            </Link>
+          </header>
+          {academyAccess === "checking" ? (
+            <div className="rounded-2xl border border-[#263342] bg-[#111923] p-8 text-center text-sm text-slate-300">
+              Checking Academy instructor access…
+            </div>
+          ) : academyAccess === "instructor" ? (
+            <>
+              <InstructorDashboardView
+                onEditCourse={(courseId) => {
+                  setSelectedAcademyCourse(courseId);
+                  window.setTimeout(() => {
+                    document.getElementById("academy-course-authoring")?.scrollIntoView({ behavior: "smooth" });
+                  }, 0);
+                }}
+              />
+              <AcademyCourseAuthoringForm selectedCourseId={selectedAcademyCourse} />
+            </>
+          ) : (
+            <BecomeInstructorView />
+          )}
+        </section>
+      ) : (
+        <>
       {/* ── 1. WELCOME HERO BANNER (MATCHING REFERENCE DESIGN) ── */}
       <div className="relative overflow-hidden rounded-3xl border border-amber-500/20 bg-gradient-to-r from-[#0b111e] via-[#0f172a] to-[#0b111e] p-6 sm:p-8 shadow-2xl">
         {/* World Map Dot Pattern Background */}
@@ -924,6 +1016,8 @@ export default function DashboardView() {
           </Link>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

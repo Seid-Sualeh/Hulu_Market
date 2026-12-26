@@ -34,6 +34,8 @@ interface InstructorProfileInfo {
   suspensionReason?: string | null;
 }
 
+const OTHER_CATEGORY = "Other";
+
 export default function BecomeInstructorView() {
   const [loading, setLoading] = useState(true);
   const [isSignedIn, setIsSignedIn] = useState(false);
@@ -47,6 +49,7 @@ export default function BecomeInstructorView() {
   const [headline, setHeadline] = useState("");
   const [biography, setBiography] = useState("");
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [otherCategory, setOtherCategory] = useState("");
   const [portfolioUrl, setPortfolioUrl] = useState("");
   const [ownershipDeclared, setOwnershipDeclared] = useState(false);
 
@@ -109,6 +112,8 @@ export default function BecomeInstructorView() {
   }, []);
 
   useEffect(() => {
+    // Load application and instructor-profile data when this view mounts.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData();
   }, [loadData]);
 
@@ -140,6 +145,17 @@ export default function BecomeInstructorView() {
       setError("Please select at least one expertise category.");
       return;
     }
+    const includesOther = selectedCategories.includes(OTHER_CATEGORY);
+    if (includesOther && (otherCategory.trim().length < 2 || otherCategory.trim().length > 80)) {
+      setError("Enter your custom expertise category (2–80 characters).");
+      return;
+    }
+    const expertiseCategories = selectedCategories.filter((cat) => cat !== OTHER_CATEGORY);
+    if (includesOther) expertiseCategories.push(otherCategory.trim());
+    if (expertiseCategories.length > 5) {
+      setError("You can select at most 5 expertise categories.");
+      return;
+    }
     if (!ownershipDeclared) {
       setError("You must accept the content ownership declaration before applying.");
       return;
@@ -154,7 +170,8 @@ export default function BecomeInstructorView() {
           fullName: fullName.trim(),
           headline: headline.trim(),
           biography: biography.trim(),
-          expertiseCategories: selectedCategories,
+          expertiseCategories: selectedCategories.filter((cat) => cat !== OTHER_CATEGORY),
+          otherExpertiseCategory: includesOther ? otherCategory.trim() : null,
           portfolioUrl: portfolioUrl.trim() || null,
           ownershipDeclared,
         }),
@@ -173,6 +190,7 @@ export default function BecomeInstructorView() {
       setHeadline("");
       setBiography("");
       setSelectedCategories([]);
+      setOtherCategory("");
       setPortfolioUrl("");
       setOwnershipDeclared(false);
       await loadData();
@@ -259,17 +277,17 @@ export default function BecomeInstructorView() {
                 <div>
                   <h2 className="text-base font-bold text-white">Approved Instructor</h2>
                   <p className="text-xs text-slate-200 mt-1">
-                    Your instructor account is approved and active. You can now access the
-                    Instructor Dashboard to create and manage courses.
+                    Your instructor account is approved and active. Manage course drafts and
+                    approval updates from the Academy section in your main Dashboard.
                   </p>
                 </div>
               </div>
               <Link
-                href="/educational-videos/instructor"
+                href="/dashboard?section=academy"
                 className="inline-flex items-center gap-2 rounded-xl bg-[#D4AF37] px-4 py-2.5 text-xs font-bold text-[#0B0F17] hover:bg-[#e3c04f] transition"
               >
                 <GraduationCap size={15} />
-                <span>Open Instructor Dashboard</span>
+                <span>Open Dashboard Academy</span>
               </Link>
             </section>
           )}
@@ -387,6 +405,7 @@ export default function BecomeInstructorView() {
                           key={cat}
                           type="button"
                           onClick={() => toggleCategory(cat)}
+                          aria-pressed={active}
                           className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
                             active
                               ? "border-[#D4AF37] bg-[#D4AF37]/20 text-[#D4AF37]"
@@ -398,6 +417,26 @@ export default function BecomeInstructorView() {
                       );
                     })}
                   </div>
+                  {selectedCategories.includes(OTHER_CATEGORY) && (
+                    <div className="max-w-md space-y-1.5 pt-1">
+                      <label
+                        htmlFor="inst-other-category"
+                        className="text-xs font-semibold text-slate-200"
+                      >
+                        Enter your expertise category *
+                      </label>
+                      <input
+                        id="inst-other-category"
+                        type="text"
+                        required
+                        maxLength={80}
+                        value={otherCategory}
+                        onChange={(e) => setOtherCategory(e.target.value)}
+                        placeholder="e.g., Renewable Energy"
+                        className="w-full rounded-xl border border-[#263342] bg-[#0B0F17] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">

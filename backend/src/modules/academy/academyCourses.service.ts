@@ -5,6 +5,7 @@ import { recordFailedCleanup } from "../../shared/storage/storageCleanup.service
 import { AcademyServiceError } from "./academy.service.js";
 import {
   ACADEMY_EXPERTISE_CATEGORIES,
+  ACADEMY_OTHER_CATEGORY,
   COURSE_ARTWORK_VARIANTS,
   PHASE_ICON_KEYS,
   type AcademyCourseRecord,
@@ -107,6 +108,8 @@ function mapCourseRow(row: RowDataPacket): AcademyCourseRecord {
     status: row.status as CourseStatus,
     currentVersion: Number(row.current_version || 1),
     approvedVersionId: row.approved_version_id ? Number(row.approved_version_id) : null,
+    hasEditableUpdateDraft: Boolean(row.has_editable_update_draft),
+    hasPendingSubmission: Boolean(row.has_pending_submission),
     latestRejectionReason: row.latest_rejection_reason
       ? String(row.latest_rejection_reason)
       : null,
@@ -127,6 +130,7 @@ function mapResourceRow(row: RowDataPacket): AcademyLearningResourceRecord {
     fileFormat: String(row.file_format || ""),
     mimeType: String(row.mime_type || ""),
     fileSizeBytes: Number(row.file_size_bytes),
+    resourceNumber: Number(row.resource_number || row.id),
     checksumSha256: String(row.checksum_sha256 || ""),
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
@@ -202,7 +206,10 @@ function validateCoursePayload(raw: Record<string, unknown>, isCreate: boolean) 
   }
 
   const category = stripHtml(String(raw.category || ""));
-  if (!VALID_CATEGORIES.has(category)) {
+  if (
+    category === ACADEMY_OTHER_CATEGORY ||
+    (!VALID_CATEGORIES.has(category) && (category.length < 2 || category.length > 80))
+  ) {
     throw new AcademyServiceError(400, `Unsupported Academy course category: ${category}`);
   }
 
@@ -285,7 +292,7 @@ async function assertOwnedCourseForUpdate(
   conn: PoolConnection,
   courseId: number,
   instructorId: number,
-  allowedStatuses: CourseStatus[] = ["draft", "rejected"]
+  allowedStatuses: CourseStatus[] = ["draft", "rejected", "active"]
 ): Promise<RowDataPacket> {
   const [rows] = await conn.query<RowDataPacket[]>(
     "SELECT * FROM academy_courses WHERE id = ? LIMIT 1 FOR UPDATE",
@@ -303,6 +310,26 @@ async function assertOwnedCourseForUpdate(
       409,
       `Course cannot be modified in '${course.status}' status.`
     );
+  }
+  if (course.status === "active") {
+    const [pendingRows] = await conn.query<RowDataPacket[]>(
+      `SELECT id FROM academy_course_versions
+       WHERE course_id = ? AND moderation_status = 'pending_review'
+       LIMIT 1 FOR UPDATE`,
+      [courseId]
+    );
+    if (pendingRows.length > 0) {
+      throw new AcademyServiceError(409, "Course updates cannot be edited while a submission is pending review.");
+    }
+    const [draftRows] = await conn.query<RowDataPacket[]>(
+      `SELECT id FROM academy_course_versions
+       WHERE course_id = ? AND moderation_status = 'draft'
+       ORDER BY version_number DESC LIMIT 1 FOR UPDATE`,
+      [courseId]
+    );
+    if (draftRows.length === 0) {
+      throw new AcademyServiceError(409, "Start an editable course update draft before changing this course.");
+    }
   }
   return course;
 }
@@ -391,9 +418,17 @@ export async function createDraftCourse(
 
 export async function listInstructorCourses(instructorId: number): Promise<AcademyCourseRecord[]> {
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT c.*, COUNT(p.id) AS phases_count
+    `SELECT c.*, COUNT(p.id) AS phases_count,
+       EXISTS (
+         SELECT 1 FROM academy_course_versions v
+         WHERE v.course_id = c.id AND v.moderation_status = 'draft'
+       ) AS has_editable_update_draft,
+       EXISTS (
+         SELECT 1 FROM academy_course_versions v
+         WHERE v.course_id = c.id AND v.moderation_status = 'pending_review'
+       ) AS has_pending_submission
      FROM academy_courses c
-     LEFT JOIN academy_phases p ON p.course_id = c.id
+     LEFT JOIN academy_phases p ON p.course_id = c.id AND p.is_archived = FALSE
      WHERE c.instructor_id = ?
      GROUP BY c.id
      ORDER BY c.updated_at DESC, c.id DESC`,
@@ -417,13 +452,27 @@ export async function getOwnedCourseDetails(
   if (course.instructorId !== instructorId) {
     throw new AcademyServiceError(403, "Access denied. You do not own this course.");
   }
+  const [versionStateRows] = await pool.query<RowDataPacket[]>(
+    `SELECT
+       EXISTS (
+         SELECT 1 FROM academy_course_versions
+         WHERE course_id = ? AND moderation_status = 'draft'
+       ) AS has_editable_update_draft,
+       EXISTS (
+         SELECT 1 FROM academy_course_versions
+         WHERE course_id = ? AND moderation_status = 'pending_review'
+       ) AS has_pending_submission`,
+    [courseId, courseId]
+  );
+  course.hasEditableUpdateDraft = Boolean(versionStateRows[0]?.has_editable_update_draft);
+  course.hasPendingSubmission = Boolean(versionStateRows[0]?.has_pending_submission);
 
   const [phaseRows] = await pool.query<RowDataPacket[]>(
-    "SELECT * FROM academy_phases WHERE course_id = ? ORDER BY phase_number ASC, id ASC",
+    "SELECT * FROM academy_phases WHERE course_id = ? AND is_archived = FALSE ORDER BY phase_number ASC, id ASC",
     [courseId]
   );
   const [topicRows] = await pool.query<RowDataPacket[]>(
-    "SELECT * FROM academy_topics WHERE course_id = ? ORDER BY topic_number ASC, id ASC",
+    "SELECT * FROM academy_topics WHERE course_id = ? AND is_archived = FALSE ORDER BY topic_number ASC, id ASC",
     [courseId]
   );
   const [videoRows] = await pool.query<RowDataPacket[]>(
@@ -431,7 +480,7 @@ export async function getOwnedCourseDetails(
     [courseId]
   );
   const [resourceRows] = await pool.query<RowDataPacket[]>(
-    "SELECT * FROM academy_learning_resources WHERE course_id = ? ORDER BY id ASC",
+    "SELECT * FROM academy_learning_resources WHERE course_id = ? AND is_archived = FALSE ORDER BY topic_id ASC, resource_number ASC, id ASC",
     [courseId]
   );
 
@@ -507,7 +556,7 @@ export async function updateDraftCourse(
       conn,
       courseId,
       instructorId,
-      ["draft", "rejected"]
+      ["draft", "rejected", "active"]
     );
     const existingCoverImageUrl = existingCourse.cover_image_url
       ? String(existingCourse.cover_image_url)
@@ -523,16 +572,41 @@ export async function updateDraftCourse(
       await assertInstructorOwnsCoverImage(instructorId, clean.coverImageUrl);
     }
 
-    const [dupSlug] = await conn.query<RowDataPacket[]>(
-      "SELECT id FROM academy_courses WHERE slug = ? AND id <> ? LIMIT 1",
-      [clean.slug, courseId]
-    );
-    if (dupSlug.length > 0) {
-      await conn.rollback();
-      throw new AcademyServiceError(409, "Another course already uses this slug.");
+    let slug = clean.slug;
+    let learningObjectives = clean.learningObjectives;
+    if (existingCourse.status === "active") {
+      slug = String(existingCourse.slug);
+      const approvedVersionId = Number(existingCourse.approved_version_id);
+      const [approvedRows] = await conn.query<RowDataPacket[]>(
+        "SELECT learning_objectives_json FROM academy_course_versions WHERE id = ? AND course_id = ? LIMIT 1",
+        [approvedVersionId, courseId]
+      );
+      if (approvedRows.length === 0) {
+        throw new AcademyServiceError(409, "The approved course objectives could not be loaded.");
+      }
+      const approvedObjectives = safeJsonParse<string[]>(
+        approvedRows[0].learning_objectives_json,
+        []
+      );
+      if (JSON.stringify(clean.learningObjectives) !== JSON.stringify(approvedObjectives)) {
+        throw new AcademyServiceError(
+          400,
+          "A course update must preserve its approved learning objectives. Create a separate course for distinct objectives and outcomes."
+        );
+      }
+      learningObjectives = approvedObjectives;
+    } else {
+      const [dupSlug] = await conn.query<RowDataPacket[]>(
+        "SELECT id FROM academy_courses WHERE slug = ? AND id <> ? LIMIT 1",
+        [slug, courseId]
+      );
+      if (dupSlug.length > 0) {
+        await conn.rollback();
+        throw new AcademyServiceError(409, "Another course already uses this slug.");
+      }
     }
 
-    // Status remains 'draft'; cannot be promoted by instructor
+    // The mutable course rows are the working copy; approved versions remain immutable snapshots.
     await conn.query(
       `UPDATE academy_courses
        SET title = ?, slug = ?, category = ?, short_description = ?, summary = ?,
@@ -541,11 +615,11 @@ export async function updateDraftCourse(
        WHERE id = ?`,
       [
         clean.title,
-        clean.slug,
+        slug,
         clean.category,
         clean.shortDescription,
         clean.summary,
-        JSON.stringify(clean.learningObjectives),
+        JSON.stringify(learningObjectives),
         clean.level,
         clean.language,
         clean.duration,
@@ -673,7 +747,7 @@ export async function createPhase(
     await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [maxRows] = await conn.query<RowDataPacket[]>(
-      "SELECT COALESCE(MAX(phase_number), 0) AS max_num FROM academy_phases WHERE course_id = ? FOR UPDATE",
+      "SELECT COALESCE(MAX(phase_number), 0) AS max_num FROM academy_phases WHERE course_id = ? AND is_archived = FALSE FOR UPDATE",
       [courseId]
     );
     const nextNum = Number(maxRows[0].max_num) + 1;
@@ -751,7 +825,7 @@ export async function updatePhase(
     await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [pRows] = await conn.query<RowDataPacket[]>(
-      "SELECT * FROM academy_phases WHERE id = ? AND course_id = ? LIMIT 1 FOR UPDATE",
+      "SELECT * FROM academy_phases WHERE id = ? AND course_id = ? AND is_archived = FALSE LIMIT 1 FOR UPDATE",
       [phaseId, courseId]
     );
     if (pRows.length === 0) {
@@ -799,6 +873,7 @@ export async function updatePhase(
       title: String(updated[0].title),
       shortDescription: String(updated[0].short_description),
       iconKey: updated[0].icon_key as PhaseIconKey,
+      coverImageUrl: updated[0].cover_image_url ? String(updated[0].cover_image_url) : null,
       topics: [],
       createdAt: new Date(updated[0].created_at).toISOString(),
       updatedAt: new Date(updated[0].updated_at).toISOString(),
@@ -828,7 +903,7 @@ export async function reorderPhases(
     await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [existingRows] = await conn.query<RowDataPacket[]>(
-      "SELECT id FROM academy_phases WHERE course_id = ? FOR UPDATE",
+      "SELECT id FROM academy_phases WHERE course_id = ? AND is_archived = FALSE FOR UPDATE",
       [courseId]
     );
     const existingIds = existingRows.map((r) => Number(r.id));
@@ -844,7 +919,7 @@ export async function reorderPhases(
       );
     }
 
-    await conn.query("UPDATE academy_phases SET phase_number = phase_number + 100000 WHERE course_id = ?", [
+    await conn.query("UPDATE academy_phases SET phase_number = phase_number + 100000 WHERE course_id = ? AND is_archived = FALSE", [
       courseId,
     ]);
     for (let i = 0; i < uniqueInput.length; i++) {
@@ -885,10 +960,9 @@ export async function deletePhase(
 
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId);
-
+    const course = await assertOwnedCourseForUpdate(conn, courseId, instructorId);
     const [pRows] = await conn.query<RowDataPacket[]>(
-      "SELECT id FROM academy_phases WHERE id = ? AND course_id = ? LIMIT 1 FOR UPDATE",
+      "SELECT id, phase_number FROM academy_phases WHERE id = ? AND course_id = ? AND is_archived = FALSE LIMIT 1 FOR UPDATE",
       [phaseId, courseId]
     );
     if (pRows.length === 0) {
@@ -897,31 +971,48 @@ export async function deletePhase(
     }
 
     const [topicRows] = await conn.query<RowDataPacket[]>(
-      "SELECT id FROM academy_topics WHERE phase_id = ?",
+      "SELECT id FROM academy_topics WHERE phase_id = ? AND is_archived = FALSE",
       [phaseId]
     );
     const topicIds = topicRows.map((r) => Number(r.id));
-    if (topicIds.length > 0) {
-      const [resRows] = await conn.query<RowDataPacket[]>(
-        "SELECT storage_key FROM academy_learning_resources WHERE topic_id IN (?)",
-        [topicIds]
+    if (course.approved_version_id) {
+      await conn.query(
+        "UPDATE academy_phases SET is_archived = TRUE, phase_number = -id WHERE id = ?",
+        [phaseId]
       );
-      for (const r of resRows) {
-        if (r.storage_key) storageKeysToDelete.push(String(r.storage_key));
+      if (topicIds.length > 0) {
+        await conn.query(
+          "UPDATE academy_topics SET is_archived = TRUE, topic_number = -id WHERE phase_id = ?",
+          [phaseId]
+        );
+        await conn.query(
+          "UPDATE academy_learning_resources SET is_archived = TRUE, resource_number = -id WHERE topic_id IN (?)",
+          [topicIds]
+        );
+        await conn.query("DELETE FROM academy_videos WHERE topic_id IN (?)", [topicIds]);
       }
-      await conn.query("DELETE FROM academy_learning_resources WHERE topic_id IN (?)", [topicIds]);
-      await conn.query("DELETE FROM academy_videos WHERE topic_id IN (?)", [topicIds]);
-      await conn.query("DELETE FROM academy_topics WHERE phase_id = ?", [phaseId]);
+    } else {
+      if (topicIds.length > 0) {
+        const [resRows] = await conn.query<RowDataPacket[]>(
+          "SELECT storage_key FROM academy_learning_resources WHERE topic_id IN (?)",
+          [topicIds]
+        );
+        for (const r of resRows) {
+          if (r.storage_key) storageKeysToDelete.push(String(r.storage_key));
+        }
+        await conn.query("DELETE FROM academy_learning_resources WHERE topic_id IN (?)", [topicIds]);
+        await conn.query("DELETE FROM academy_videos WHERE topic_id IN (?)", [topicIds]);
+        await conn.query("DELETE FROM academy_topics WHERE phase_id = ?", [phaseId]);
+      }
+      await conn.query("DELETE FROM academy_phases WHERE id = ?", [phaseId]);
     }
-
-    await conn.query("DELETE FROM academy_phases WHERE id = ?", [phaseId]);
 
     // Compact remaining phase_number sequence 1..N
     const [remaining] = await conn.query<RowDataPacket[]>(
-      "SELECT id FROM academy_phases WHERE course_id = ? ORDER BY phase_number ASC, id ASC",
+      "SELECT id FROM academy_phases WHERE course_id = ? AND is_archived = FALSE ORDER BY phase_number ASC, id ASC",
       [courseId]
     );
-    await conn.query("UPDATE academy_phases SET phase_number = phase_number + 100000 WHERE course_id = ?", [
+    await conn.query("UPDATE academy_phases SET phase_number = phase_number + 100000 WHERE course_id = ? AND is_archived = FALSE", [
       courseId,
     ]);
     for (let i = 0; i < remaining.length; i++) {
@@ -987,7 +1078,7 @@ export async function createTopic(
     await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [pRows] = await conn.query<RowDataPacket[]>(
-      "SELECT id FROM academy_phases WHERE id = ? AND course_id = ? LIMIT 1 FOR UPDATE",
+      "SELECT id FROM academy_phases WHERE id = ? AND course_id = ? AND is_archived = FALSE LIMIT 1 FOR UPDATE",
       [phaseId, courseId]
     );
     if (pRows.length === 0) {
@@ -996,7 +1087,7 @@ export async function createTopic(
     }
 
     const [maxRows] = await conn.query<RowDataPacket[]>(
-      "SELECT COALESCE(MAX(topic_number), 0) AS max_num FROM academy_topics WHERE phase_id = ? FOR UPDATE",
+      "SELECT COALESCE(MAX(topic_number), 0) AS max_num FROM academy_topics WHERE phase_id = ? AND is_archived = FALSE FOR UPDATE",
       [phaseId]
     );
     const nextNum = Number(maxRows[0].max_num) + 1;
@@ -1066,7 +1157,7 @@ export async function updateTopic(
     await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [tRows] = await conn.query<RowDataPacket[]>(
-      "SELECT * FROM academy_topics WHERE id = ? AND course_id = ? LIMIT 1 FOR UPDATE",
+      "SELECT * FROM academy_topics WHERE id = ? AND course_id = ? AND is_archived = FALSE LIMIT 1 FOR UPDATE",
       [topicId, courseId]
     );
     if (tRows.length === 0) {
@@ -1133,7 +1224,7 @@ export async function reorderTopics(
     await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [existingRows] = await conn.query<RowDataPacket[]>(
-      "SELECT id FROM academy_topics WHERE phase_id = ? AND course_id = ? FOR UPDATE",
+      "SELECT id FROM academy_topics WHERE phase_id = ? AND course_id = ? AND is_archived = FALSE FOR UPDATE",
       [phaseId, courseId]
     );
     const existingIds = existingRows.map((r) => Number(r.id));
@@ -1149,7 +1240,7 @@ export async function reorderTopics(
       );
     }
 
-    await conn.query("UPDATE academy_topics SET topic_number = topic_number + 100000 WHERE phase_id = ?", [
+    await conn.query("UPDATE academy_topics SET topic_number = topic_number + 100000 WHERE phase_id = ? AND is_archived = FALSE", [
       phaseId,
     ]);
     for (let i = 0; i < uniqueInput.length; i++) {
@@ -1190,10 +1281,9 @@ export async function deleteTopic(
 
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId);
-
+    const course = await assertOwnedCourseForUpdate(conn, courseId, instructorId);
     const [tRows] = await conn.query<RowDataPacket[]>(
-      "SELECT id, phase_id FROM academy_topics WHERE id = ? AND course_id = ? LIMIT 1 FOR UPDATE",
+      "SELECT id, phase_id FROM academy_topics WHERE id = ? AND course_id = ? AND is_archived = FALSE LIMIT 1 FOR UPDATE",
       [topicId, courseId]
     );
     if (tRows.length === 0) {
@@ -1202,23 +1292,34 @@ export async function deleteTopic(
     }
     const phaseId = Number(tRows[0].phase_id);
 
-    const [resRows] = await conn.query<RowDataPacket[]>(
-      "SELECT storage_key FROM academy_learning_resources WHERE topic_id = ?",
-      [topicId]
-    );
-    for (const r of resRows) {
-      if (r.storage_key) storageKeysToDelete.push(String(r.storage_key));
+    if (course.approved_version_id) {
+      await conn.query(
+        "UPDATE academy_topics SET is_archived = TRUE, topic_number = -id WHERE id = ?",
+        [topicId]
+      );
+      await conn.query(
+        "UPDATE academy_learning_resources SET is_archived = TRUE, resource_number = -id WHERE topic_id = ?",
+        [topicId]
+      );
+      await conn.query("DELETE FROM academy_videos WHERE topic_id = ?", [topicId]);
+    } else {
+      const [resRows] = await conn.query<RowDataPacket[]>(
+        "SELECT storage_key FROM academy_learning_resources WHERE topic_id = ?",
+        [topicId]
+      );
+      for (const r of resRows) {
+        if (r.storage_key) storageKeysToDelete.push(String(r.storage_key));
+      }
+      await conn.query("DELETE FROM academy_learning_resources WHERE topic_id = ?", [topicId]);
+      await conn.query("DELETE FROM academy_videos WHERE topic_id = ?", [topicId]);
+      await conn.query("DELETE FROM academy_topics WHERE id = ?", [topicId]);
     }
 
-    await conn.query("DELETE FROM academy_learning_resources WHERE topic_id = ?", [topicId]);
-    await conn.query("DELETE FROM academy_videos WHERE topic_id = ?", [topicId]);
-    await conn.query("DELETE FROM academy_topics WHERE id = ?", [topicId]);
-
     const [remaining] = await conn.query<RowDataPacket[]>(
-      "SELECT id FROM academy_topics WHERE phase_id = ? ORDER BY topic_number ASC, id ASC",
+      "SELECT id FROM academy_topics WHERE phase_id = ? AND is_archived = FALSE ORDER BY topic_number ASC, id ASC",
       [phaseId]
     );
-    await conn.query("UPDATE academy_topics SET topic_number = topic_number + 100000 WHERE phase_id = ?", [
+    await conn.query("UPDATE academy_topics SET topic_number = topic_number + 100000 WHERE phase_id = ? AND is_archived = FALSE", [
       phaseId,
     ]);
     for (let i = 0; i < remaining.length; i++) {
@@ -1289,7 +1390,7 @@ export async function createVideo(
     await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [tRows] = await conn.query<RowDataPacket[]>(
-      "SELECT id FROM academy_topics WHERE id = ? AND course_id = ? LIMIT 1 FOR UPDATE",
+      "SELECT id FROM academy_topics WHERE id = ? AND course_id = ? AND is_archived = FALSE LIMIT 1 FOR UPDATE",
       [topicId, courseId]
     );
     if (tRows.length === 0) {
@@ -1529,6 +1630,7 @@ export async function uploadLearningResource(params: {
   courseId: number;
   topicId: number;
   instructorId: number;
+  replaceResourceId?: number;
   title?: string;
   buffer: Buffer;
   originalFilename: string;
@@ -1561,7 +1663,7 @@ export async function uploadLearningResource(params: {
     await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [tRows] = await conn.query<RowDataPacket[]>(
-      "SELECT id FROM academy_topics WHERE id = ? AND course_id = ? LIMIT 1 FOR UPDATE",
+      "SELECT id FROM academy_topics WHERE id = ? AND course_id = ? AND is_archived = FALSE LIMIT 1 FOR UPDATE",
       [topicId, courseId]
     );
     if (tRows.length === 0) {
@@ -1569,14 +1671,40 @@ export async function uploadLearningResource(params: {
       throw new AcademyServiceError(404, "Topic not found in this course.");
     }
 
+    let resourceNumber: number;
+    if (params.replaceResourceId) {
+      const [oldResourceRows] = await conn.query<RowDataPacket[]>(
+        "SELECT id, resource_number FROM academy_learning_resources WHERE id = ? AND course_id = ? AND topic_id = ? AND is_archived = FALSE LIMIT 1 FOR UPDATE",
+        [params.replaceResourceId, courseId, topicId]
+      );
+      if (oldResourceRows.length === 0) {
+        await conn.rollback();
+        throw new AcademyServiceError(404, "Learning resource not found in this topic.");
+      }
+      resourceNumber = Number(oldResourceRows[0].resource_number);
+    } else {
+      const [maxRows] = await conn.query<RowDataPacket[]>(
+        "SELECT COALESCE(MAX(resource_number), 0) AS max_num FROM academy_learning_resources WHERE topic_id = ? AND is_archived = FALSE FOR UPDATE",
+        [topicId]
+      );
+      resourceNumber = Number(maxRows[0].max_num) + 1;
+    }
+
     const putRes = await storage.putObject(buffer, ext);
     uploadedKey = putRes.storageKey;
+
+    if (params.replaceResourceId) {
+      await conn.query(
+        "UPDATE academy_learning_resources SET is_archived = TRUE, resource_number = -id WHERE id = ?",
+        [params.replaceResourceId]
+      );
+    }
 
     const [res] = await conn.query<ResultSetHeader>(
       `INSERT INTO academy_learning_resources (
         course_id, topic_id, instructor_id, title, original_filename,
-        file_format, mime_type, file_size_bytes, storage_key, checksum_sha256
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        file_format, mime_type, file_size_bytes, storage_key, checksum_sha256, resource_number
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         courseId,
         topicId,
@@ -1588,6 +1716,7 @@ export async function uploadLearningResource(params: {
         putRes.bytesWritten,
         putRes.storageKey,
         putRes.checksumSha256,
+        resourceNumber,
       ]
     );
 
@@ -1600,6 +1729,7 @@ export async function uploadLearningResource(params: {
       targetUserId: instructorId,
       metadata: {
         courseId,
+        replacedResourceId: params.replaceResourceId ?? null,
         topicId,
         fileFormat: validation.detectedFormat,
         fileSizeBytes: putRes.bytesWritten,
@@ -1639,10 +1769,10 @@ export async function deleteLearningResource(
 
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId);
+    const course = await assertOwnedCourseForUpdate(conn, courseId, instructorId);
 
     const [rRows] = await conn.query<RowDataPacket[]>(
-      "SELECT id, storage_key FROM academy_learning_resources WHERE id = ? AND course_id = ? LIMIT 1 FOR UPDATE",
+      "SELECT id, storage_key FROM academy_learning_resources WHERE id = ? AND course_id = ? AND is_archived = FALSE LIMIT 1 FOR UPDATE",
       [resourceId, courseId]
     );
     if (rRows.length === 0) {
@@ -1650,8 +1780,15 @@ export async function deleteLearningResource(
       throw new AcademyServiceError(404, "Learning resource not found in this course.");
     }
 
-    storageKeyToDelete = String(rRows[0].storage_key);
-    await conn.query("DELETE FROM academy_learning_resources WHERE id = ?", [resourceId]);
+    if (course.approved_version_id) {
+      await conn.query(
+        "UPDATE academy_learning_resources SET is_archived = TRUE, resource_number = -id WHERE id = ?",
+        [resourceId]
+      );
+    } else {
+      storageKeyToDelete = String(rRows[0].storage_key);
+      await conn.query("DELETE FROM academy_learning_resources WHERE id = ?", [resourceId]);
+    }
 
     await writeCourseAuditLog(conn, {
       actorId: instructorId,
@@ -1681,3 +1818,111 @@ export async function deleteLearningResource(
     }
   }
 }
+
+  export async function updateLearningResourceTitle(
+    courseId: number,
+    resourceId: number,
+    instructorId: number,
+    rawTitle: unknown
+  ): Promise<AcademyLearningResourceRecord> {
+    const title = stripHtml(String(rawTitle || "")).slice(0, 200);
+    if (title.length < 2) {
+      throw new AcademyServiceError(400, "Resource title must be at least 2 characters.");
+    }
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      await assertOwnedCourseForUpdate(conn, courseId, instructorId);
+      const [rows] = await conn.query<RowDataPacket[]>(
+        "SELECT id FROM academy_learning_resources WHERE id = ? AND course_id = ? AND is_archived = FALSE LIMIT 1 FOR UPDATE",
+        [resourceId, courseId]
+      );
+      if (rows.length === 0) {
+        await conn.rollback();
+        throw new AcademyServiceError(404, "Learning resource not found in this course.");
+      }
+      await conn.query("UPDATE academy_learning_resources SET title = ? WHERE id = ?", [
+        title,
+        resourceId,
+      ]);
+      await writeCourseAuditLog(conn, {
+        actorId: instructorId,
+        action: "learning_resource_updated",
+        targetType: "academy_learning_resource",
+        targetId: resourceId,
+        targetUserId: instructorId,
+        metadata: { courseId },
+      });
+      const [updated] = await conn.query<RowDataPacket[]>(
+        "SELECT * FROM academy_learning_resources WHERE id = ? LIMIT 1",
+        [resourceId]
+      );
+      await conn.commit();
+      return mapResourceRow(updated[0]);
+    } catch (err) {
+      try {
+        await conn.rollback();
+      } catch {}
+      throw err;
+    } finally {
+      conn.release();
+    }
+  }
+
+  export async function reorderLearningResources(
+    courseId: number,
+    topicId: number,
+    instructorId: number,
+    orderedResourceIds: number[]
+  ): Promise<void> {
+    if (!Array.isArray(orderedResourceIds) || orderedResourceIds.length === 0) {
+      throw new AcademyServiceError(400, "orderedResourceIds must be a non-empty array.");
+    }
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      await assertOwnedCourseForUpdate(conn, courseId, instructorId);
+      const [rows] = await conn.query<RowDataPacket[]>(
+        "SELECT id FROM academy_learning_resources WHERE course_id = ? AND topic_id = ? AND is_archived = FALSE FOR UPDATE",
+        [courseId, topicId]
+      );
+      const existingIds = rows.map((row) => Number(row.id));
+      const uniqueInput = Array.from(new Set(orderedResourceIds.map(Number)));
+      if (
+        uniqueInput.length !== existingIds.length ||
+        !existingIds.every((id) => uniqueInput.includes(id))
+      ) {
+        await conn.rollback();
+        throw new AcademyServiceError(
+          400,
+          "orderedResourceIds must contain every resource ID belonging to this topic."
+        );
+      }
+      await conn.query(
+        "UPDATE academy_learning_resources SET resource_number = resource_number + 100000 WHERE course_id = ? AND topic_id = ? AND is_archived = FALSE",
+        [courseId, topicId]
+      );
+      for (let index = 0; index < uniqueInput.length; index++) {
+        await conn.query(
+          "UPDATE academy_learning_resources SET resource_number = ? WHERE id = ? AND course_id = ? AND topic_id = ?",
+          [index + 1, uniqueInput[index], courseId, topicId]
+        );
+      }
+      await writeCourseAuditLog(conn, {
+        actorId: instructorId,
+        action: "learning_resources_reordered",
+        targetType: "academy_topic",
+        targetId: topicId,
+        targetUserId: instructorId,
+        metadata: { courseId, orderedResourceIds: uniqueInput },
+      });
+      await conn.commit();
+    } catch (err) {
+      try {
+        await conn.rollback();
+      } catch {}
+      throw err;
+    } finally {
+      conn.release();
+    }
+  }

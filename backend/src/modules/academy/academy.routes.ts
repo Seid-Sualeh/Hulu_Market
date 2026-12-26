@@ -35,15 +35,18 @@ import {
   getOwnedCourseDetails,
   listInstructorCourses,
   reorderPhases,
+  reorderLearningResources,
   reorderTopics,
   reorderVideos,
   updateDraftCourse,
+  updateLearningResourceTitle,
   updatePhase,
   updateTopic,
   updateVideo,
   uploadLearningResource,
 } from "./academyCourses.service.js";
 import {
+  createApprovedCourseUpdateDraft,
   approveCourseVersion,
   getAdminCourseSubmissionDetails,
   getInstructorCourseSubmissionHistory,
@@ -89,7 +92,7 @@ import {
   getLessonProgress,
   saveLessonProgress,
 } from "./academyProgress.service.js";
-import { ACADEMY_EXPERTISE_CATEGORIES } from "./academy.types.js";
+import { ACADEMY_EXPERTISE_CATEGORIES, ACADEMY_OTHER_CATEGORY } from "./academy.types.js";
 
 const tempUploadDir = path.resolve("storage/tmp_uploads");
 if (!fs.existsSync(tempUploadDir)) {
@@ -189,7 +192,10 @@ function handleAcademyError(res: Response, err: unknown, context: string) {
 // ============================================================================
 
 academyRouter.get("/categories", (_req: Request, res: Response) => {
-  res.json({ success: true, categories: ACADEMY_EXPERTISE_CATEGORIES });
+  res.json({
+    success: true,
+    categories: [...ACADEMY_EXPERTISE_CATEGORIES, ACADEMY_OTHER_CATEGORY],
+  });
 });
 
 // ============================================================================
@@ -242,6 +248,10 @@ academyRouter.post(
         expertiseCategories: Array.isArray(body.expertiseCategories)
           ? body.expertiseCategories.map(String)
           : [],
+        otherExpertiseCategory:
+          body.otherExpertiseCategory !== undefined && body.otherExpertiseCategory !== null
+            ? String(body.otherExpertiseCategory)
+            : null,
         portfolioUrl:
           body.portfolioUrl !== undefined && body.portfolioUrl !== null
             ? String(body.portfolioUrl)
@@ -835,11 +845,19 @@ academyRouter.post(
 
         const buffer = await fs.promises.readFile(tempPath);
         await safeUnlink(tempPath);
+        const replaceResourceId: number | undefined = req.body?.replaceResourceId
+          ? parsePositiveId(req.body.replaceResourceId) ?? undefined
+          : undefined;
+        if (req.body?.replaceResourceId && !replaceResourceId) {
+          res.status(400).json({ success: false, error: "Invalid resource ID for replacement." });
+          return;
+        }
 
         const resource = await uploadLearningResource({
           courseId,
           topicId,
           instructorId: req.user!.id,
+          replaceResourceId,
           title: typeof req.body?.title === "string" ? req.body.title : undefined,
           buffer,
           originalFilename: req.file.originalname,
@@ -852,6 +870,54 @@ academyRouter.post(
         handleAcademyError(res, err, "UploadResource");
       }
     });
+  }
+);
+
+academyRouter.patch(
+  "/instructor/courses/:courseId/topics/:topicId/resources/reorder",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      const topicId = parsePositiveId(req.params.topicId);
+      if (!courseId || !topicId) {
+        res.status(400).json({ success: false, error: "Invalid course or topic ID." });
+        return;
+      }
+      const orderedResourceIds = Array.isArray(req.body?.orderedResourceIds)
+        ? req.body.orderedResourceIds.map(Number)
+        : [];
+      await reorderLearningResources(courseId, topicId, req.user!.id, orderedResourceIds);
+      res.json({ success: true, message: "Learning resources reordered." });
+    } catch (err) {
+      handleAcademyError(res, err, "ReorderResources");
+    }
+  }
+);
+
+academyRouter.patch(
+  "/instructor/courses/:courseId/resources/:resourceId",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      const resourceId = parsePositiveId(req.params.resourceId);
+      if (!courseId || !resourceId) {
+        res.status(400).json({ success: false, error: "Invalid course or resource ID." });
+        return;
+      }
+      const resource = await updateLearningResourceTitle(
+        courseId,
+        resourceId,
+        req.user!.id,
+        req.body?.title
+      );
+      res.json({ success: true, resource });
+    } catch (err) {
+      handleAcademyError(res, err, "UpdateResource");
+    }
   }
 );
 
@@ -935,6 +1001,25 @@ academyRouter.post(
       res.json({ success: true, ...result });
     } catch (err) {
       handleAcademyError(res, err, "WithdrawSubmission");
+    }
+  }
+);
+
+academyRouter.post(
+  "/instructor/courses/:courseId/update-draft",
+  authenticateToken,
+  requireApprovedInstructor,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const courseId = parsePositiveId(req.params.courseId);
+      if (!courseId) {
+        res.status(400).json({ success: false, error: "Invalid course ID." });
+        return;
+      }
+      const version = await createApprovedCourseUpdateDraft(courseId, req.user!.id);
+      res.status(201).json({ success: true, version });
+    } catch (err) {
+      handleAcademyError(res, err, "CreateCourseUpdateDraft");
     }
   }
 );

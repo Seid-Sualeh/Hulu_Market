@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, BookOpen, GraduationCap, Loader2, ShieldAlert, Users } from "lucide-react";
+import { ArrowLeft, BookOpen, GraduationCap, Loader2, Pencil, ShieldAlert, Users } from "lucide-react";
 import { fetchBackend } from "@/lib/api";
 import AcademyPageShell from "./AcademyPageShell";
 
@@ -50,7 +50,11 @@ interface InstructorDashboardData {
   }>;
 }
 
-export default function InstructorDashboardView() {
+export default function InstructorDashboardView({
+  onEditCourse,
+}: {
+  onEditCourse?: (courseId: number) => void;
+}) {
   const [data, setData] = useState<InstructorDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -59,6 +63,8 @@ export default function InstructorDashboardView() {
     let active = true;
     const token = typeof window !== "undefined" ? localStorage.getItem("hulu_token") : null;
     if (!token) {
+      // Reflect missing credentials from the browser's local storage.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setError("Please sign in with an approved instructor account.");
       setLoading(false);
       return;
@@ -104,7 +110,7 @@ export default function InstructorDashboardView() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
-            href="/sell"
+            href="#academy-course-authoring"
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#D4AF37] px-3.5 py-2 text-xs font-bold text-[#0B0F17] hover:bg-[#e3c04f] transition"
           >
             <span>Create / Edit Course</span>
@@ -189,7 +195,7 @@ export default function InstructorDashboardView() {
                     <th className="px-4 py-3">Version</th>
                     <th className="px-4 py-3">Price</th>
                     <th className="px-4 py-3">Active Students</th>
-                    <th className="px-4 py-3">Notes</th>
+                    <th className="px-4 py-3">Notes &amp; Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#263342] text-slate-200">
@@ -215,12 +221,16 @@ export default function InstructorDashboardView() {
                         <td className="px-4 py-3 text-rose-300">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span>{c.latestRejectionReason || "—"}</span>
-                            <Link
-                              href={`/educational-videos/${c.slug}`}
-                              className="inline-flex shrink-0 items-center rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-2.5 py-1 text-[11px] font-semibold text-[#D4AF37] hover:bg-[#D4AF37]/20"
-                            >
-                              Preview
-                            </Link>
+                            {onEditCourse && (
+                              <button
+                                type="button"
+                                onClick={() => onEditCourse(c.id)}
+                                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#159B87]/40 bg-[#159B87]/10 px-2.5 py-1 text-[11px] font-semibold text-[#38D4BC] hover:bg-[#159B87]/20"
+                              >
+                                <Pencil size={11} />
+                                Edit
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>

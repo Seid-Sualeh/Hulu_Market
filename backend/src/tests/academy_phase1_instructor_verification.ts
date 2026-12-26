@@ -60,15 +60,24 @@ async function run() {
   const user1 = await createTestUser(`acad_u1_${suffix}@test.local`, "user");
   const user2 = await createTestUser(`acad_u2_${suffix}@test.local`, "user");
   const user3 = await createTestUser(`acad_u3_${suffix}@test.local`, "user");
+  const user4 = await createTestUser(`acad_u4_${suffix}@test.local`, "user");
   const admin1 = await createTestUser(`acad_adm1_${suffix}@test.local`, "admin");
   const admin2 = await createTestUser(`acad_adm2_${suffix}@test.local`, "admin");
-  const createdUserIds = [user1.id, user2.id, user3.id, admin1.id, admin2.id];
+  const createdUserIds = [user1.id, user2.id, user3.id, user4.id, admin1.id, admin2.id];
 
   let app1Id = 0;
   let app2FirstId = 0;
   let app2SecondId = 0;
 
   try {
+    await test("Public Academy categories include the Other option", async () => {
+      const res = await fetch(`${baseUrl}/api/academy/categories`);
+      assert.equal(res.status, 200);
+      const data = (await res.json()) as { categories: string[] };
+      assert.ok(data.categories.includes("Other"));
+      assert.equal(data.categories.length, 14);
+    });
+
     // 1. Registered user submits a valid application
     await test("1. Registered user submits a valid instructor application (201)", async () => {
       const res = await fetch(`${baseUrl}/api/academy/instructor-applications`, {
@@ -80,12 +89,62 @@ async function run() {
         body: JSON.stringify(validAppPayload()),
       });
       assert.equal(res.status, 201);
-      const data = (await res.json()) as any;
+      const data = (await res.json()) as {
+        success: boolean;
+        isResubmission: boolean;
+        application: {
+          id: number;
+          status: string;
+          userId: number;
+          expertiseCategories: string[];
+        };
+      };
       assert.equal(data.success, true);
       assert.equal(data.isResubmission, false);
       assert.equal(data.application.status, "pending");
       assert.equal(data.application.userId, user1.id);
       app1Id = data.application.id;
+    });
+
+    await test("Instructor application stores a custom expertise category", async () => {
+      const res = await fetch(`${baseUrl}/api/academy/instructor-applications`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${user4.token}`,
+        },
+        body: JSON.stringify(
+          validAppPayload({
+            expertiseCategories: ["Web Development"],
+            otherExpertiseCategory: "Renewable Energy",
+          })
+        ),
+      });
+      assert.equal(res.status, 201);
+      const data = (await res.json()) as {
+        application: { expertiseCategories: string[] };
+      };
+      assert.deepEqual(data.application.expertiseCategories, [
+        "Web Development",
+        "Renewable Energy",
+      ]);
+    });
+
+    await test("The Other sentinel cannot be submitted without a custom name", async () => {
+      const res = await fetch(`${baseUrl}/api/academy/instructor-applications`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${user4.token}`,
+        },
+        body: JSON.stringify(
+          validAppPayload({
+            expertiseCategories: ["Other"],
+            otherExpertiseCategory: null,
+          })
+        ),
+      });
+      assert.equal(res.status, 400);
     });
 
     // 2. Unauthenticated user cannot submit

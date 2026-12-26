@@ -251,6 +251,53 @@ async function run() {
       assert.equal(foreignImage.status, 403);
     });
 
+    await test("Course categories accept a named custom category but reject the Other placeholder", async () => {
+      const customCategory = await fetch(`${baseUrl}/api/academy/instructor/courses`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${inst1.token}`,
+        },
+        body: JSON.stringify(
+          validCoursePayload(suffix + 10, {
+            title: `Renewable Energy Course ${suffix}`,
+            slug: `renewable-energy-course-${suffix}`,
+            category: "Renewable Energy",
+          })
+        ),
+      });
+      assert.equal(customCategory.status, 201);
+      const customData = (await customCategory.json()) as {
+        course: { id: number; category: string };
+      };
+      assert.equal(customData.course.category, "Renewable Energy");
+
+      const deleteRes = await fetch(
+        `${baseUrl}/api/academy/instructor/courses/${customData.course.id}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${inst1.token}` },
+        }
+      );
+      assert.equal(deleteRes.status, 200);
+
+      const placeholder = await fetch(`${baseUrl}/api/academy/instructor/courses`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${inst1.token}`,
+        },
+        body: JSON.stringify(
+          validCoursePayload(suffix + 11, {
+            title: `Other Course ${suffix}`,
+            slug: `other-course-${suffix}`,
+            category: "Other",
+          })
+        ),
+      });
+      assert.equal(placeholder.status, 400);
+    });
+
     // 1, 7, 8. Approved instructor creates draft course; always starts as draft even if status='active' spoofed
     await test("1, 7, 8. Approved instructor creates draft course; spoofed status='active' is ignored", async () => {
       const res = await fetch(`${baseUrl}/api/academy/instructor/courses`, {

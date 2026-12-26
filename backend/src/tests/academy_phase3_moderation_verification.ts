@@ -10,6 +10,7 @@ import { createApp } from "../app.js";
 
 let passed = 0;
 let failed = 0;
+let courseCoverImageUrl = "";
 
 async function test(name: string, fn: () => Promise<void> | void) {
   try {
@@ -62,6 +63,7 @@ function validCoursePayload(suffix: number, overrides: Record<string, unknown> =
     language: "English",
     duration: "8 Weeks",
     artworkVariant: "web",
+    coverImageUrl: courseCoverImageUrl,
     price: 1500,
     ownershipDeclared: true,
     ...overrides,
@@ -99,6 +101,12 @@ async function run() {
   await pool.query("UPDATE instructor_profiles SET status = 'suspended' WHERE user_id = ?", [
     suspendedInst.id,
   ]);
+  courseCoverImageUrl = `/uploads/public/moderation-cover-${suffix}.png`;
+  await pool.query(
+    `INSERT INTO academy_cover_image_uploads (instructor_id, public_url, mime_type, file_size_bytes)
+     VALUES (?, ?, 'image/png', 68)`,
+    [inst1.id, courseCoverImageUrl]
+  );
 
   let course1Id = 0;
   let course1Slug = "";
@@ -137,6 +145,7 @@ async function run() {
         title: "Phase 1: Web Basics",
         shortDescription: "Foundations of modern web markup and styling.",
         iconKey: "globe",
+        coverImageUrl: courseCoverImageUrl,
       }),
     });
     phase1Id = ((await pRes.json()) as any).phase.id;
@@ -205,6 +214,7 @@ async function run() {
       assert.equal(data.courseStatus, "pending_review");
       assert.equal(data.version.moderationStatus, "pending_review");
       assert.equal(data.version.versionNumber, 1);
+      assert.equal(data.version.coverImageUrl, courseCoverImageUrl);
       ver1Id = data.version.id;
     });
 
@@ -376,6 +386,77 @@ async function run() {
       );
       assert.equal(invalidUpdate.status, 400);
 
+      const draftRes = await fetch(
+        `${baseUrl}/api/academy/instructor/courses/${course1Id}/update-draft`,
+        { method: "POST", headers: { Authorization: `Bearer ${inst1.token}` } }
+      );
+      assert.equal(draftRes.status, 201);
+      const draftData = (await draftRes.json()) as any;
+      assert.equal(draftData.version.moderationStatus, "draft");
+      const resumedDraftRes = await fetch(
+        `${baseUrl}/api/academy/instructor/courses/${course1Id}/update-draft`,
+        { method: "POST", headers: { Authorization: `Bearer ${inst1.token}` } }
+      );
+      const resumedDraftData = (await resumedDraftRes.json()) as any;
+      assert.equal(resumedDraftData.version.id, draftData.version.id);
+
+      const editCourseRes = await fetch(`${baseUrl}/api/academy/instructor/courses/${course1Id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${inst1.token}` },
+        body: JSON.stringify(
+          validCoursePayload(suffix, {
+            title: `Updated Moderation Course ${suffix}`,
+            summary: "Updated approved course information while retaining its existing objectives.",
+          })
+        ),
+      });
+      assert.equal(editCourseRes.status, 200);
+      const reloadedCourseRes = await fetch(
+        `${baseUrl}/api/academy/instructor/courses/${course1Id}`,
+        { headers: { Authorization: `Bearer ${inst1.token}` } }
+      );
+      const reloadedCourseData = (await reloadedCourseRes.json()) as any;
+      assert.equal(reloadedCourseData.course.title, `Updated Moderation Course ${suffix}`);
+      assert.equal(reloadedCourseData.course.hasEditableUpdateDraft, true);
+
+      const updatePhaseRes = await fetch(
+        `${baseUrl}/api/academy/instructor/courses/${course1Id}/phases`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${inst1.token}` },
+          body: JSON.stringify({
+            title: "Advanced Web Components",
+            shortDescription: "Add components while preserving the original course scope.",
+            iconKey: "code",
+            coverImageUrl: courseCoverImageUrl,
+          }),
+        }
+      );
+      assert.equal(updatePhaseRes.status, 201);
+      const updatePhaseId = ((await updatePhaseRes.json()) as any).phase.id;
+      const updateTopicRes = await fetch(
+        `${baseUrl}/api/academy/instructor/courses/${course1Id}/phases/${updatePhaseId}/topics`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${inst1.token}` },
+          body: JSON.stringify({ title: "Reusable Components" }),
+        }
+      );
+      assert.equal(updateTopicRes.status, 201);
+      const updateTopicId = ((await updateTopicRes.json()) as any).topic.id;
+      const updateVideoRes = await fetch(
+        `${baseUrl}/api/academy/instructor/courses/${course1Id}/topics/${updateTopicId}/videos`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${inst1.token}` },
+          body: JSON.stringify({
+            title: "Reusable Components Lesson",
+            url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+          }),
+        }
+      );
+      assert.equal(updateVideoRes.status, 201);
+
       // Valid free scope_expansion update version submitted -> pending_review while live public course stays active
       const updRes = await fetch(
         `${baseUrl}/api/academy/instructor/courses/${course1Id}/versions`,
@@ -394,6 +475,12 @@ async function run() {
       ver3Id = updData.version.id;
       assert.equal(updData.version.updateType, "scope_expansion");
       assert.equal(updData.version.moderationStatus, "pending_review");
+      assert.equal(updData.version.versionNumber, 3);
+      assert.equal(updData.version.coverImageUrl, courseCoverImageUrl);
+      assert.equal(updData.version.curriculumSnapshot.length, 2);
+      const pendingPublicCourse = await fetch(`${baseUrl}/api/academy/courses/${course1Slug}`);
+      const pendingPublicData = (await pendingPublicCourse.json()) as any;
+      assert.equal(pendingPublicData.course.phases.length, 1);
 
       // Approve update version
       const appUpd = await fetch(
@@ -441,6 +528,11 @@ async function run() {
       await pool.query("DELETE FROM academy_topics WHERE course_id = ?", [course1Id]);
       await pool.query("DELETE FROM academy_phases WHERE course_id = ?", [course1Id]);
       await pool.query("DELETE FROM academy_courses WHERE id = ?", [course1Id]);
+    }
+    if (courseCoverImageUrl) {
+      await pool.query("DELETE FROM academy_cover_image_uploads WHERE public_url = ?", [
+        courseCoverImageUrl,
+      ]);
     }
     await pool.query("DELETE FROM academy_audit_logs WHERE target_user_id IN (?) OR actor_id IN (?)", [
       createdUserIds,

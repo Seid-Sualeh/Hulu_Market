@@ -537,6 +537,7 @@ export async function loadAuthorizedCourseAndSnapshot(params: {
     course,
     courseId,
     purchasedVersionId,
+    isInstructorPreview: isOwnerInstructor,
     version: ver,
     snapshot,
   };

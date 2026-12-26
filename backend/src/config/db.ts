@@ -946,6 +946,19 @@ export async function initDatabase(): Promise<boolean> {
     await safeAddColumn(conn, "academy_courses", "cover_image_url", "VARCHAR(500) NULL DEFAULT NULL");
     await safeAddColumn(conn, "academy_phases", "cover_image_url", "VARCHAR(500) NULL DEFAULT NULL");
     await safeAddColumn(conn, "academy_course_versions", "cover_image_url", "VARCHAR(500) NULL DEFAULT NULL");
+    await safeAddColumn(conn, "academy_phases", "is_archived", "BOOLEAN NOT NULL DEFAULT FALSE");
+    await safeAddColumn(conn, "academy_topics", "is_archived", "BOOLEAN NOT NULL DEFAULT FALSE");
+    await safeAddColumn(conn, "academy_learning_resources", "resource_number", "INT NOT NULL DEFAULT 0");
+    await safeAddColumn(conn, "academy_learning_resources", "is_archived", "BOOLEAN NOT NULL DEFAULT FALSE");
+    await conn.query(
+      "UPDATE academy_learning_resources SET resource_number = id WHERE resource_number = 0"
+    );
+    await conn.query(
+      `UPDATE academy_course_versions v
+       JOIN academy_courses c ON c.approved_version_id = v.id
+       SET v.cover_image_url = c.cover_image_url
+       WHERE v.cover_image_url IS NULL AND c.cover_image_url IS NOT NULL`
+    );
 
     await conn.query(`
       CREATE TABLE IF NOT EXISTS academy_cover_image_uploads (

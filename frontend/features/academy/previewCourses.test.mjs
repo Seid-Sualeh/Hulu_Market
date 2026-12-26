@@ -46,6 +46,14 @@ test("Category + unmatched query returns empty list for empty state", () => {
   assert.equal(empty.length, 0);
 });
 
+test("Custom instructor categories can be filtered", () => {
+  const customCourse = { ...PREVIEW_COURSES[0], category: "Renewable Energy" };
+  assert.deepEqual(
+    filterPreviewCourses([customCourse], "Renewable Energy", ""),
+    [customCourse]
+  );
+});
+
 test("Full-Stack Web Development routes to its five reference phases", () => {
   const course = getPreviewCourseBySlug("full-stack-web-development");
   assert.ok(course);
@@ -58,11 +66,27 @@ test("Full-Stack Web Development routes to its five reference phases", () => {
   );
   const htmlFundamentalsVideos = [
     {
-      title: "Basic HTML Part 1",
+      title: "Basic HTML Part 1 Introduction to htlm",
       url: "https://youtu.be/PPSSTZiWWB0?si=az3eRopun3SM03Am",
     },
     {
       title: "Basic HTML Part 2",
+      url: "https://youtu.be/HKswQcYX0SA?si=w3um9jZVASUXwDel",
+    },
+    {
+      title: "Basic HTML Part 3",
+      url: "https://youtu.be/HKswQcYX0SA?si=w3um9jZVASUXwDel",
+    },
+    {
+      title: "Basic HTML Part 4",
+      url: "https://youtu.be/HKswQcYX0SA?si=w3um9jZVASUXwDel",
+    },
+    {
+      title: "Basic HTML Part 5",
+      url: "https://youtu.be/HKswQcYX0SA?si=w3um9jZVASUXwDel",
+    },
+    {
+      title: "Basic HTML Part 6",
       url: "https://youtu.be/HKswQcYX0SA?si=w3um9jZVASUXwDel",
     },
   ];

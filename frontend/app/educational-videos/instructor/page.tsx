@@ -1,5 +1,5 @@
-import InstructorDashboardView from "@/features/academy/InstructorDashboardView";
+import { redirect } from "next/navigation";
 
-export default function AcademyInstructorDashboardPage() {
-  return <InstructorDashboardView />;
+export default function LegacyInstructorDashboardPage() {
+  redirect("/dashboard?section=academy");
 }

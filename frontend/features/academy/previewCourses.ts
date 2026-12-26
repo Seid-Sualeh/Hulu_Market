@@ -85,7 +85,7 @@ export interface PreviewCourseItem {
   coverImageUrl?: string | null;
   slug?: string;
   title: string;
-  category: AcademyCategory;
+  category: string;
   shortDescription: string;
   instructorPlaceholder: string;
   level: PreviewCourseLevel;
@@ -414,7 +414,7 @@ export const PREVIEW_COURSES: PreviewCourseItem[] = [
 
 export function filterPreviewCourses(
   courses: PreviewCourseItem[],
-  selectedCategory: "All" | AcademyCategory,
+  selectedCategory: string,
   searchQuery: string
 ): PreviewCourseItem[] {
   const q = searchQuery.trim().toLowerCase();

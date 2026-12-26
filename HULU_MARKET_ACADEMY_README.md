@@ -104,6 +104,7 @@ Course (academy_courses)
 ```
 
 - **Draft-only creation & editing:** Every new course starts as `draft`. Courses cannot be edited while `pending_review` (`409`) or silently altered after approval.
+- **Approved-course updates:** Create or resume an update draft with `POST /api/academy/instructor/courses/:courseId/update-draft`. Edit the working curriculum through the authoring endpoints and submit with `POST /api/academy/instructor/courses/:courseId/versions`. The approved pointer does not change while pending or rejected; administrator approval publishes the new snapshot to existing course entitlements.
 - **Ownership:** All mutations verify `course.instructor_id === req.user.id` (`403` otherwise).
 - **YouTube videos:** Only validated YouTube URLs are accepted; videos are never downloaded or stored in Hulu Market storage.
 - **Learning resources:** Stored exclusively via `PrivateStorageAdapter` (never under public uploads). Allowed formats: **PDF, DOC, DOCX**. **ZIP uploads are prohibited** and rejected alongside fake file signatures.
@@ -133,7 +134,8 @@ Course (academy_courses)
 | `/educational-videos/[slug]/phases/[phaseNumber]` | Phase topics, authorized private resource downloads, phase progress bar, and green/red video pills |
 | `/educational-videos/[slug]/phases/[phaseNumber]/topics/[topicNumber]/videos/[videoNumber]` | Video lesson page with `TrackedYouTubePlayer`, watched/unwatched badge, playlist indicators, and Previous/Next lesson navigation |
 | `/educational-videos/my-learning` | Buyer Academy dashboard (active/revoked courses & purchase history) |
-| `/educational-videos/instructor` | Instructor dashboard (course stats, moderation status, distinct active student counts) |
+| `/dashboard?section=academy` | Main Dashboard Academy section: instructor overview, application history, course authoring, and moderation status |
+| `/educational-videos/instructor` | Legacy route; redirects to the Dashboard Academy section |
 | `/educational-videos/admin` | Admin Academy operations dashboard (stats, read-only escrow volume, outbox retry trigger) |
 
 Brand palette preserved across all Academy views: **Gold `#D4AF37`**, **Dark Navy `#0B0F17`**, **White `#FFFFFF`**, **Teal `#159B87`**.
@@ -205,7 +207,7 @@ Brand palette preserved across all Academy views: **Gold `#D4AF37`**, **Dark Nav
 | Dashboard | Frontend Route | Backend Endpoint | Scope & Restrictions |
 |---|---|---|---|
 | **Student** | `/educational-videos/my-learning` | `GET /api/academy/dashboard/buyer` | Own active/revoked/suspended courses and purchase history only |
-| **Instructor** | `/educational-videos/instructor` | `GET /api/academy/dashboard/instructor` | Own courses, moderation statuses, and distinct active student counts; **no buyer PII, no financial or entitlement mutation permissions** |
+| **Instructor** | `/dashboard?section=academy` | `GET /api/academy/dashboard/instructor` | Own courses, moderation statuses, and distinct active student counts; **no buyer PII, no financial or entitlement mutation permissions** |
 | **Admin** | `/educational-videos/admin` | `GET /api/academy/admin/dashboard` | System-wide instructor/course/order/entitlement/outbox/investigation stats, read-only escrow volume, and outbox retry trigger |
 
 ---
@@ -259,7 +261,8 @@ All 14 Academy tables live in MySQL (`backend/src/config/db.ts`) using `InnoDB`,
 | `POST` / `PATCH` / `DELETE` | `/instructor/courses/:courseId/phases/:phaseId/topics...` | Approved Instructor (owner) | Create, reorder, update, delete topics |
 | `POST` / `PATCH` / `DELETE` | `/instructor/courses/:courseId/topics/:topicId/videos...` | Approved Instructor (owner) | Create, reorder, update, delete YouTube videos |
 | `POST` | `/instructor/courses/:courseId/topics/:topicId/resources` | Approved Instructor (owner) + `digitalFileUploadLimiter` | Upload private PDF/DOC/DOCX resource |
-| `DELETE` | `/instructor/courses/:courseId/resources/:resourceId` | Approved Instructor (owner) | Delete eligible draft resource |
+| `PATCH` | `/instructor/courses/:courseId/topics/:topicId/resources/reorder` | Approved Instructor (owner) | Reorder learning resources |
+| `PATCH` / `DELETE` | `/instructor/courses/:courseId/resources/:resourceId` | Approved Instructor (owner) | Rename or remove a resource; approved snapshot resources remain archived |
 
 ### Submission, Versioning & Reporting
 | Method | Route | Auth | Purpose |
@@ -267,6 +270,7 @@ All 14 Academy tables live in MySQL (`backend/src/config/db.ts`) using `InnoDB`,
 | `POST` | `/instructor/courses/:courseId/submit` | Approved Instructor (owner) | Submit draft for review |
 | `GET` | `/instructor/courses/:courseId/submissions` | Approved Instructor (owner) | View moderation history |
 | `POST` | `/instructor/courses/:courseId/withdraw-submission` | Approved Instructor (owner) | Withdraw pending submission |
+| `POST` | `/instructor/courses/:courseId/update-draft` | Approved Instructor (owner) | Create or resume an editable draft for an approved course |
 | `POST` | `/instructor/courses/:courseId/versions` | Approved Instructor (owner) | Submit update version for approved course |
 | `POST` | `/instructor/courses/:courseId/withdraw` | Approved Instructor (owner) | Withdraw published course from new sales |
 | `GET` | `/instructor/reports/summary` | Approved Instructor | Own authoritative course & moderation counts |

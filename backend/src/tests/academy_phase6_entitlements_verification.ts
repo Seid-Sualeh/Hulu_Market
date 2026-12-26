@@ -328,26 +328,66 @@ async function run() {
     });
 
     // 3. Lifetime access across approved course updates & course withdrawal
-    await test("Approved course update grants buyerA access to v2 without repaying; course withdrawal preserves existing buyer access", async () => {
+    await test("Existing buyer access survives pending and rejected updates, then receives approval without repaying", async () => {
       const snapshotV2 = [
         {
           ...snapshotV1[0],
           title: "Security Foundations V2",
         },
       ];
-      const [v2Res] = await pool.query<ResultSetHeader>(
-        `INSERT INTO academy_course_versions (
-          course_id, version_number, update_type, change_summary, title, category,
-          short_description, summary, learning_objectives_json, level, language,
-          duration, artwork_variant, price, curriculum_snapshot_json, moderation_status,
-          submitted_by, submitted_at, reviewed_by, reviewed_at
-        ) VALUES (
-          ?, 2, 'correction', 'Updated phase title', ?, 'Web Development',
-          'Updated desc.', 'Updated summary.', '["Verify entitlements","Protect private PDFs"]',
-          'Intermediate', 'English', '6 Weeks', 'web', 1400, ?,
-          'approved', ?, NOW(), ?, NOW()
-        )`,
-        [courseAId, `Phase6 Course A V2 ${suffix}`, JSON.stringify(snapshotV2), instructor.id, admin.id]
+      const draftRes = await fetch(
+        `${baseUrl}/api/academy/instructor/courses/${courseAId}/update-draft`,
+        { method: "POST", headers: { Authorization: `Bearer ${instructor.token}` } }
+      );
+      assert.equal(draftRes.status, 201);
+      const draftData = await draftRes.json();
+      const updateVersionId = Number(draftData.version.id);
+      const resourceDelete = await fetch(
+        `${baseUrl}/api/academy/instructor/courses/${courseAId}/resources/${approvedResourceId}`,
+        { method: "DELETE", headers: { Authorization: `Bearer ${instructor.token}` } }
+      );
+      assert.equal(resourceDelete.status, 200);
+      const [archivedResourceRows] = await pool.query<RowDataPacket[]>(
+        "SELECT is_archived, storage_key FROM academy_learning_resources WHERE id = ?",
+        [approvedResourceId]
+      );
+      assert.equal(Boolean(archivedResourceRows[0].is_archived), true);
+      assert.deepEqual(
+        await storage.getObject(String(archivedResourceRows[0].storage_key)),
+        pdfV1Buffer
+      );
+      const oldResourceDownload = await fetch(
+        `${baseUrl}/api/academy/learn/${courseAId}/resources/${approvedResourceId}/download`,
+        { headers: { Authorization: `Bearer ${buyerA.token}` } }
+      );
+      assert.equal(oldResourceDownload.status, 200);
+
+      await pool.query(
+        `UPDATE academy_course_versions
+         SET update_type = 'correction', change_summary = 'Updated phase title',
+             title = ?, curriculum_snapshot_json = ?, moderation_status = 'pending_review',
+             submitted_at = NOW()
+         WHERE id = ? AND moderation_status = 'draft'`,
+        [`Phase6 Course A V2 ${suffix}`, JSON.stringify(snapshotV2), updateVersionId]
+      );
+      const v2Res = { insertId: updateVersionId };
+      const learnWhilePending = await fetch(`${baseUrl}/api/academy/learn/p6-course-a-${suffix}`, {
+        headers: { Authorization: `Bearer ${buyerA.token}` },
+      });
+      assert.equal(learnWhilePending.status, 200);
+      assert.equal((await learnWhilePending.json()).course.versionNumber, 1);
+      await pool.query(
+        "UPDATE academy_course_versions SET moderation_status = 'rejected', rejection_reason = 'Needs clarification.' WHERE id = ?",
+        [v2Res.insertId]
+      );
+      const learnAfterRejection = await fetch(`${baseUrl}/api/academy/learn/p6-course-a-${suffix}`, {
+        headers: { Authorization: `Bearer ${buyerA.token}` },
+      });
+      assert.equal(learnAfterRejection.status, 200);
+      assert.equal((await learnAfterRejection.json()).course.versionNumber, 1);
+      await pool.query(
+        "UPDATE academy_course_versions SET moderation_status = 'approved', rejection_reason = NULL, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?",
+        [admin.id, v2Res.insertId]
       );
       await pool.query(
         "UPDATE academy_courses SET approved_version_id = ?, current_version = 2, status = 'withdrawn' WHERE id = ?",
@@ -362,6 +402,12 @@ async function run() {
       assert.equal(v2Data.course.versionNumber, 2);
       assert.equal(v2Data.course.purchasedVersionId, v1Id);
       assert.equal(v2Data.course.phases[0].title, "Security Foundations V2");
+      const [ordersAfterUpdate] = await pool.query<RowDataPacket[]>(
+        "SELECT id FROM academy_course_orders WHERE course_id = ? AND buyer_id = ?",
+        [courseAId, buyerA.id]
+      );
+      assert.equal(ordersAfterUpdate.length, 1);
+      assert.equal(Number(ordersAfterUpdate[0].id), acoAId);
     });
 
     // 4. Dispute opening & Escrow release preserve entitlement; Buyer isolation on /entitlements/my

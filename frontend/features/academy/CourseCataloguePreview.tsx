@@ -20,13 +20,12 @@ import {
   ACADEMY_CATEGORIES,
   PREVIEW_COURSES,
   filterPreviewCourses,
-  type AcademyCategory,
   type PreviewCourseItem,
 } from "./previewCourses";
 import AcademyPageShell from "./AcademyPageShell";
 
 export default function CourseCataloguePreview() {
-  const [selectedCategory, setSelectedCategory] = useState<"All" | AcademyCategory>("All");
+  const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCourse, setSelectedCourse] = useState<PreviewCourseItem | null>(null);
   const [liveCourses, setLiveCourses] = useState<PreviewCourseItem[]>([]);
@@ -44,7 +43,7 @@ export default function CourseCataloguePreview() {
           price: Number(c.price),
           slug: typeof c.slug === "string" ? c.slug : undefined,
           title: String(c.title || ""),
-          category: c.category as AcademyCategory,
+          category: String(c.category || ""),
           shortDescription: String(c.shortDescription || ""),
           instructorPlaceholder: String(c.instructorName || "Verified Instructor"),
           level: (c.level as PreviewCourseItem["level"]) || "Beginner",
@@ -68,6 +67,13 @@ export default function CourseCataloguePreview() {
     () => [...liveCourses, ...PREVIEW_COURSES],
     [liveCourses]
   );
+  const categoryOptions = useMemo(() => {
+    const knownCategories = new Set<string>(ACADEMY_CATEGORIES);
+    const customCategories = Array.from(
+      new Set(allCourses.map((course) => course.category).filter((category) => !knownCategories.has(category)))
+    );
+    return [...ACADEMY_CATEGORIES, ...customCategories];
+  }, [allCourses]);
 
   const filteredCourses = useMemo(
     () => filterPreviewCourses(allCourses, selectedCategory, searchQuery),
@@ -171,9 +177,9 @@ export default function CourseCataloguePreview() {
           </p>
 
           <p className="text-xs sm:text-sm leading-relaxed text-slate-300 max-w-2xl">
-            Browse 13 curated learning categories across software engineering, design, languages,
-            business, health, and general education. Select any course card to view its preview
-            overview.
+            Browse curated learning categories across software engineering, design, languages,
+            business, health, and general education, including instructor-submitted specialties.
+            Select any course card to view its preview overview.
           </p>
         </div>
       </section>
@@ -244,7 +250,7 @@ export default function CourseCataloguePreview() {
             All Courses ({PREVIEW_COURSES.length})
           </button>
 
-          {ACADEMY_CATEGORIES.map((category) => {
+          {categoryOptions.map((category) => {
             const active = selectedCategory === category;
             return (
               <button

@@ -17,11 +17,14 @@ export const ACADEMY_EXPERTISE_CATEGORIES = [
   "Islamic and General Education",
 ] as const;
 
+export const ACADEMY_OTHER_CATEGORY = "Other";
+
 export interface SubmitInstructorApplicationInput {
   fullName: string;
   headline: string;
   biography: string;
   expertiseCategories: string[];
+  otherExpertiseCategory?: string | null;
   portfolioUrl?: string | null;
   ownershipDeclared: boolean;
 }
@@ -117,6 +120,7 @@ export interface AcademyLearningResourceRecord {
   fileFormat: string;
   mimeType: string;
   fileSizeBytes: number;
+  resourceNumber: number;
   checksumSha256: string;
   createdAt: string;
   updatedAt: string;
@@ -181,6 +185,8 @@ export interface AcademyCourseRecord {
   status: CourseStatus;
   currentVersion: number;
   approvedVersionId?: number | null;
+  hasEditableUpdateDraft?: boolean;
+  hasPendingSubmission?: boolean;
   latestRejectionReason?: string | null;
   phasesCount?: number;
   phases?: AcademyPhaseRecord[];

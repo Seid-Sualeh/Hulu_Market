@@ -1,8 +1,36 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import CoursePhaseIcon from "./CoursePhaseIcon";
 import { resolveImageUrl } from "@/lib/api";
 import type { PreviewCoursePhase } from "./previewCourses";
+
+function PhaseCover({ phase }: { phase: PreviewCoursePhase }) {
+  const [hydrated, setHydrated] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+
+  useEffect(() => {
+    // Attach the image error handler before requesting the cover.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setHydrated(true);
+  }, []);
+
+  if (!phase.coverImageUrl || unavailable || !hydrated) {
+    return <CoursePhaseIcon iconKey={phase.iconKey} className="size-8 lg:size-14" />;
+  }
+
+  return (
+    /* eslint-disable-next-line @next/next/no-img-element */
+    <img
+      src={resolveImageUrl(phase.coverImageUrl)}
+      alt={`Phase ${phase.phaseNumber}: ${phase.title}`}
+      className="size-full object-cover"
+      onError={() => setUnavailable(true)}
+    />
+  );
+}
 
 interface CoursePhaseCardProps {
   phase: PreviewCoursePhase;
@@ -18,16 +46,7 @@ export default function CoursePhaseCard({ phase, href }: CoursePhaseCardProps) {
     >
       <div className="grid items-center gap-4 lg:grid-cols-[150px_1px_minmax(0,1fr)_40px] lg:gap-8">
         <div className="mx-auto grid size-16 shrink-0 place-items-center overflow-hidden rounded-2xl border border-[#D4AF37]/45 bg-[#0B0F17] lg:mx-0 lg:size-28">
-          {phase.coverImageUrl ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
-              src={resolveImageUrl(phase.coverImageUrl)}
-              alt={`Phase ${phase.phaseNumber}: ${phase.title}`}
-              className="size-full object-cover"
-            />
-          ) : (
-            <CoursePhaseIcon iconKey={phase.iconKey} className="size-8 lg:size-14" />
-          )}
+          <PhaseCover key={phase.coverImageUrl || "no-cover"} phase={phase} />
         </div>
         <div aria-hidden="true" className="hidden h-32 border-l border-[#263342] lg:block" />
         <div className="min-w-0">

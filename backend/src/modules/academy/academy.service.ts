@@ -3,6 +3,7 @@ import { pool } from "../../config/db.js";
 import { createNotification, notifyAdmins } from "../notifications/notifications.service.js";
 import {
   ACADEMY_EXPERTISE_CATEGORIES,
+  ACADEMY_OTHER_CATEGORY,
   type AcademyAuditLogRecord,
   type AdminInstructorApplicationSummary,
   type InstructorApplicationRecord,
@@ -149,19 +150,38 @@ function validateSubmissionInput(raw: SubmitInstructorApplicationInput) {
     throw new AcademyServiceError(400, "Biography must be between 20 and 3000 characters.");
   }
 
-  if (!Array.isArray(raw.expertiseCategories) || raw.expertiseCategories.length === 0) {
+  if (!Array.isArray(raw.expertiseCategories)) {
     throw new AcademyServiceError(400, "Select at least one expertise category.");
   }
-  const uniqueCategories = Array.from(
-    new Set(raw.expertiseCategories.map((c) => stripHtml(String(c))))
-  );
-  if (uniqueCategories.length > 5) {
-    throw new AcademyServiceError(400, "You can select at most 5 expertise categories.");
+  const selectedCategories = raw.expertiseCategories.map((c) => stripHtml(String(c)));
+  if (selectedCategories.includes(ACADEMY_OTHER_CATEGORY)) {
+    throw new AcademyServiceError(400, "Enter a name for the Other expertise category.");
   }
-  for (const cat of uniqueCategories) {
+  for (const cat of selectedCategories) {
     if (!VALID_EXPERTISE_SET.has(cat)) {
       throw new AcademyServiceError(400, `Unsupported expertise category: ${cat}`);
     }
+  }
+
+  const otherCategory =
+    raw.otherExpertiseCategory === undefined || raw.otherExpertiseCategory === null
+      ? ""
+      : stripHtml(String(raw.otherExpertiseCategory));
+  if (otherCategory && (otherCategory.length < 2 || otherCategory.length > 80)) {
+    throw new AcademyServiceError(400, "Custom expertise category must be between 2 and 80 characters.");
+  }
+  if (otherCategory.toLowerCase() === ACADEMY_OTHER_CATEGORY.toLowerCase()) {
+    throw new AcademyServiceError(400, "Enter the name of your custom expertise category.");
+  }
+
+  const uniqueCategories = Array.from(
+    new Set([...selectedCategories, ...(otherCategory ? [otherCategory] : [])])
+  );
+  if (uniqueCategories.length === 0) {
+    throw new AcademyServiceError(400, "Select or enter at least one expertise category.");
+  }
+  if (uniqueCategories.length > 5) {
+    throw new AcademyServiceError(400, "You can select at most 5 expertise categories.");
   }
 
   let portfolioUrl: string | null = null;

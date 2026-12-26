@@ -83,6 +83,7 @@ function mapVersionRow(
     language: String(row.language || ""),
     duration: String(row.duration || ""),
     artworkVariant: row.artwork_variant as CourseArtworkVariant,
+    coverImageUrl: row.cover_image_url ? String(row.cover_image_url) : null,
     price: Number(row.price),
     curriculumSnapshot: safeJsonParse<AcademyPhaseRecord[]>(row.curriculum_snapshot_json, []),
     moderationStatus: row.moderation_status as CourseVersionModerationStatus,
@@ -196,16 +197,110 @@ async function validateCourseCoverImageOwnership(
 // INSTRUCTOR SUBMISSION, WITHDRAWAL & UPDATE VERSIONING
 // ============================================================================
 
+export async function createApprovedCourseUpdateDraft(
+  courseId: number,
+  instructorId: number
+): Promise<AcademyCourseVersionRecord> {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [courseRows] = await conn.query<RowDataPacket[]>(
+      "SELECT * FROM academy_courses WHERE id = ? LIMIT 1 FOR UPDATE",
+      [courseId]
+    );
+    if (courseRows.length === 0) {
+      await conn.rollback();
+      throw new AcademyServiceError(404, "Course not found.");
+    }
+    const course = courseRows[0];
+    if (Number(course.instructor_id) !== instructorId) {
+      await conn.rollback();
+      throw new AcademyServiceError(403, "Access denied. You do not own this course.");
+    }
+    if (course.status !== "active" || !course.approved_version_id) {
+      await conn.rollback();
+      throw new AcademyServiceError(409, "Only approved active courses can create update drafts.");
+    }
+
+    const [pendingRows] = await conn.query<RowDataPacket[]>(
+      "SELECT id FROM academy_course_versions WHERE course_id = ? AND moderation_status = 'pending_review' LIMIT 1 FOR UPDATE",
+      [courseId]
+    );
+    if (pendingRows.length > 0) {
+      await conn.rollback();
+      throw new AcademyServiceError(409, "Course updates cannot be edited while a submission is pending review.");
+    }
+
+    const [draftRows] = await conn.query<RowDataPacket[]>(
+      "SELECT * FROM academy_course_versions WHERE course_id = ? AND moderation_status = 'draft' ORDER BY version_number DESC LIMIT 1 FOR UPDATE",
+      [courseId]
+    );
+    if (draftRows.length > 0) {
+      await conn.commit();
+      return mapVersionRow(draftRows[0], false);
+    }
+
+    const fullCourse = await getOwnedCourseDetails(courseId, instructorId);
+    const [maxRows] = await conn.query<RowDataPacket[]>(
+      "SELECT COALESCE(MAX(version_number), 0) AS max_version FROM academy_course_versions WHERE course_id = ? FOR UPDATE",
+      [courseId]
+    );
+    const versionNumber = Number(maxRows[0].max_version) + 1;
+    const [insertResult] = await conn.query<ResultSetHeader>(
+      `INSERT INTO academy_course_versions (
+        course_id, version_number, update_type, change_summary,
+        title, category, short_description, summary, learning_objectives_json,
+        level, language, duration, artwork_variant, price, cover_image_url,
+        curriculum_snapshot_json, moderation_status, submitted_by
+      ) VALUES (?, ?, 'correction', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`,
+      [
+        courseId,
+        versionNumber,
+        fullCourse.title,
+        fullCourse.category,
+        fullCourse.shortDescription,
+        fullCourse.summary,
+        JSON.stringify(fullCourse.learningObjectives),
+        fullCourse.level,
+        fullCourse.language,
+        fullCourse.duration,
+        fullCourse.artworkVariant,
+        fullCourse.price,
+        fullCourse.coverImageUrl,
+        JSON.stringify(fullCourse.phases ?? []),
+        instructorId,
+      ]
+    );
+    const [versionRows] = await conn.query<RowDataPacket[]>(
+      "SELECT * FROM academy_course_versions WHERE id = ? LIMIT 1",
+      [insertResult.insertId]
+    );
+    await writeModerationAuditLog(conn, {
+      actorId: instructorId,
+      actorRole: "user",
+      action: "course_update_draft_created",
+      targetType: "academy_course_version",
+      targetId: Number(insertResult.insertId),
+      targetUserId: instructorId,
+      metadata: { courseId, versionNumber },
+    });
+    await conn.commit();
+    return mapVersionRow(versionRows[0], false);
+  } catch (err) {
+    try {
+      await conn.rollback();
+    } catch {}
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
 export async function submitCourseForReview(
   courseId: number,
   instructorId: number,
   rawOptions?: { updateType?: unknown; changeSummary?: unknown }
 ): Promise<{ courseStatus: CourseStatus; version: AcademyCourseVersionRecord; isResubmission: boolean }> {
-  // Load full course & curriculum to validate completeness and create immutable snapshot
-  const fullCourse = await getOwnedCourseDetails(courseId, instructorId);
-  validateCourseCompleteness(fullCourse);
-  await validateCourseCoverImageOwnership(fullCourse, instructorId);
-
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -241,6 +336,11 @@ export async function submitCourseForReview(
       );
     }
 
+    // The course row lock prevents edits between reading the working curriculum and snapshotting it.
+    const fullCourse = await getOwnedCourseDetails(courseId, instructorId);
+    validateCourseCompleteness(fullCourse);
+    await validateCourseCoverImageOwnership(fullCourse, instructorId);
+
     const [priorVersions] = await conn.query<RowDataPacket[]>(
       "SELECT id, version_number FROM academy_course_versions WHERE course_id = ? ORDER BY version_number DESC LIMIT 1 FOR UPDATE",
       [courseId]
@@ -264,8 +364,8 @@ export async function submitCourseForReview(
         course_id, version_number, update_type, change_summary,
         title, category, short_description, summary, learning_objectives_json,
         level, language, duration, artwork_variant, price,
-        curriculum_snapshot_json, moderation_status, submitted_by, submitted_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', ?, NOW())`,
+        cover_image_url, curriculum_snapshot_json, moderation_status, submitted_by, submitted_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', ?, NOW())`,
       [
         courseId,
         nextVersionNumber,
@@ -281,6 +381,7 @@ export async function submitCourseForReview(
         fullCourse.duration,
         fullCourse.artworkVariant,
         fullCourse.price,
+        fullCourse.coverImageUrl,
         JSON.stringify(fullCourse.phases ?? []),
         instructorId,
       ]
@@ -376,10 +477,6 @@ export async function submitApprovedCourseUpdateVersion(
     );
   }
 
-  const fullCourse = await getOwnedCourseDetails(courseId, instructorId);
-  validateCourseCompleteness(fullCourse);
-  await validateCourseCoverImageOwnership(fullCourse, instructorId);
-
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -405,6 +502,28 @@ export async function submitApprovedCourseUpdateVersion(
       );
     }
 
+    const fullCourse = await getOwnedCourseDetails(courseId, instructorId);
+    validateCourseCompleteness(fullCourse);
+    await validateCourseCoverImageOwnership(fullCourse, instructorId);
+
+    const [pendingRows] = await conn.query<RowDataPacket[]>(
+      "SELECT id FROM academy_course_versions WHERE course_id = ? AND moderation_status = 'pending_review' LIMIT 1 FOR UPDATE",
+      [courseId]
+    );
+    if (pendingRows.length > 0) {
+      await conn.rollback();
+      throw new AcademyServiceError(409, "Course updates cannot be submitted while another review is pending.");
+    }
+
+    const [draftRows] = await conn.query<RowDataPacket[]>(
+      "SELECT * FROM academy_course_versions WHERE course_id = ? AND moderation_status = 'draft' ORDER BY version_number DESC LIMIT 1 FOR UPDATE",
+      [courseId]
+    );
+    if (draftRows.length === 0) {
+      await conn.rollback();
+      throw new AcademyServiceError(409, "Create or resume an editable update draft before submitting.");
+    }
+
     // Load original approved learning objectives to prevent replacing scope with unrelated content
     const [approvedVerRows] = await conn.query<RowDataPacket[]>(
       "SELECT learning_objectives_json FROM academy_course_versions WHERE id = ? LIMIT 1",
@@ -426,22 +545,18 @@ export async function submitApprovedCourseUpdateVersion(
       ? stripHtml(String(rawBody.summary)).slice(0, 3000)
       : fullCourse.summary;
 
-    const [maxVerRows] = await conn.query<RowDataPacket[]>(
-      "SELECT COALESCE(MAX(version_number), 0) AS max_ver FROM academy_course_versions WHERE course_id = ? FOR UPDATE",
-      [courseId]
-    );
-    const nextVersionNumber = Number(maxVerRows[0].max_ver) + 1;
-
-    const [verRes] = await conn.query<ResultSetHeader>(
-      `INSERT INTO academy_course_versions (
-        course_id, version_number, update_type, change_summary,
-        title, category, short_description, summary, learning_objectives_json,
-        level, language, duration, artwork_variant, price,
-        curriculum_snapshot_json, moderation_status, submitted_by, submitted_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', ?, NOW())`,
+    const draft = draftRows[0];
+    const versionId = Number(draft.id);
+    const nextVersionNumber = Number(draft.version_number);
+    await conn.query(
+      `UPDATE academy_course_versions
+       SET update_type = ?, change_summary = ?, title = ?, category = ?,
+           short_description = ?, summary = ?, learning_objectives_json = ?,
+           level = ?, language = ?, duration = ?, artwork_variant = ?, price = ?,
+           cover_image_url = ?, curriculum_snapshot_json = ?, moderation_status = 'pending_review',
+           submitted_by = ?, submitted_at = NOW()
+       WHERE id = ? AND moderation_status = 'draft'`,
       [
-        courseId,
-        nextVersionNumber,
         updateTypeRaw,
         changeSummary,
         nextTitle,
@@ -454,12 +569,12 @@ export async function submitApprovedCourseUpdateVersion(
         fullCourse.duration,
         fullCourse.artworkVariant,
         fullCourse.price,
+        fullCourse.coverImageUrl,
         JSON.stringify(fullCourse.phases ?? []),
         instructorId,
+        versionId,
       ]
     );
-
-    const versionId = verRes.insertId;
 
     await writeModerationAuditLog(conn, {
       actorId: instructorId,

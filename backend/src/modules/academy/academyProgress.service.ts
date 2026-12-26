@@ -151,11 +151,15 @@ export async function saveLessonProgress(params: {
   const newIntervals = validateAndNormalizeIntervals(params.watchedIntervals, durationSeconds);
 
   // Enforce active buyer entitlement & approved curriculum membership
-  const { courseId, version, snapshot } = await loadAuthorizedCourseAndSnapshot({
+  const { courseId, version, snapshot, isInstructorPreview } = await loadAuthorizedCourseAndSnapshot({
     courseId: params.courseId,
     userId: params.studentId,
     userRole: "user",
   });
+
+  if (isInstructorPreview) {
+    throw new AcademyServiceError(403, "Instructor previews cannot record buyer learning progress.");
+  }
 
   const video = findVideoInSnapshot(snapshot, params.videoId);
   if (!video) {
