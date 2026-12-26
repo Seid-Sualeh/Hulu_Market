@@ -34,6 +34,21 @@ const socialPlatforms = [
     className: "bg-[#FF0000] text-white",
     path: "M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z",
   },
+  {
+    name: "Facebook",
+    className: "bg-[#1877F2] text-white",
+    path: "M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073c0 6.019 4.388 11.006 10.125 11.854v-8.385H7.078v-3.469h3.047V9.429c0-3.02 1.792-4.687 4.533-4.687 1.312 0 2.686.236 2.686.236v2.953h-1.513c-1.491 0-1.956.93-1.956 1.885v2.257h3.328l-.532 3.469h-2.796v8.385C19.612 23.079 24 18.092 24 12.073z",
+  },
+  {
+    name: "LinkedIn",
+    className: "bg-[#0A66C2] text-white",
+    path: "M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.35V9h3.414v1.561h.049c.476-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 1 1 0-4.124 2.062 2.062 0 0 1 0 4.124zM7.119 20.452H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z",
+  },
+  {
+    name: "X",
+    className: "bg-[#0B0F17] text-white ring-1 ring-white/30",
+    path: "M18.901 1.153h3.68l-8.04 9.19L24 22.847h-7.406l-5.8-7.584-6.64 7.584H.47l8.6-9.83L0 1.154h7.594l5.243 6.932zm-1.293 19.494h2.039L6.486 3.24H4.298z",
+  },
 ];
 
 export default function MarketplacePage() {
@@ -206,10 +221,10 @@ export default function MarketplacePage() {
 
       {/* ── 2. SEVEN MARKETPLACE CATEGORY CARDS (MATCHING REFERENCE DESIGN) ── */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {/* ── CARD 1: Social Media Channels (Blue Gradient) ── */}
+        {/* ── Social Media Channels (Blue Gradient) ── */}
         <Link
           href="/social-media"
-          className="group relative flex flex-col justify-between rounded-2xl border border-blue-500/30 bg-gradient-to-br from-[#0c1a30] via-[#091426] to-[#071120] p-6 shadow-xl hover:border-blue-500/60 transition-all duration-200 hover:-translate-y-1"
+          className="group relative order-1 flex flex-col justify-between rounded-2xl border border-blue-500/30 bg-gradient-to-br from-[#0c1a30] via-[#091426] to-[#071120] p-6 shadow-xl hover:border-blue-500/60 transition-all duration-200 hover:-translate-y-1"
         >
           <div>
             <div className="flex items-center justify-between">
@@ -221,7 +236,7 @@ export default function MarketplacePage() {
               {/* Floating Social Media Platform Badges (Floating Animation Preserved) */}
               <div
                 role="img"
-                aria-label="Telegram, TikTok, Instagram, and YouTube"
+                aria-label="Telegram, TikTok, Instagram, YouTube, Facebook, LinkedIn, and X"
                 className="flex items-center -space-x-1.5"
               >
                 {socialPlatforms.map((platform, index) => (
@@ -260,10 +275,10 @@ export default function MarketplacePage() {
           </div>
         </Link>
 
-        {/* ── CARD 2: Ebooks & Digital Products (Emerald/Teal Gradient) ── */}
+        {/* ── Ebooks & Digital Products (Emerald/Teal Gradient) ── */}
         <Link
           href="/digital-products"
-          className="group relative flex flex-col justify-between rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-[#09221d] via-[#071b17] to-[#061411] p-6 shadow-xl hover:border-emerald-500/60 transition-all duration-200 hover:-translate-y-1"
+          className="group relative order-2 flex flex-col justify-between rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-[#09221d] via-[#071b17] to-[#061411] p-6 shadow-xl hover:border-emerald-500/60 transition-all duration-200 hover:-translate-y-1"
         >
           <div>
             <div className="flex items-center justify-between">
@@ -316,10 +331,10 @@ export default function MarketplacePage() {
           </div>
         </Link>
 
-        {/* ── CARD 3: Houses & Properties (Purple Gradient) ── */}
+        {/* ── Houses & Properties (Purple Gradient) ── */}
         <Link
           href="/houses-properties"
-          className="group relative flex flex-col justify-between rounded-2xl border border-purple-500/30 bg-gradient-to-br from-[#1c1236] via-[#150d28] to-[#100a20] p-6 shadow-xl hover:border-purple-500/60 transition-all duration-200 hover:-translate-y-1"
+          className="group relative order-4 flex flex-col justify-between rounded-2xl border border-purple-500/30 bg-gradient-to-br from-[#1c1236] via-[#150d28] to-[#100a20] p-6 shadow-xl hover:border-purple-500/60 transition-all duration-200 hover:-translate-y-1"
         >
           <div>
             <div className="flex items-center justify-between">
@@ -379,10 +394,10 @@ export default function MarketplacePage() {
           </div>
         </Link>
 
-        {/* ── CARD 4: Vehicles (Amber/Orange Gradient) ── */}
+        {/* ── Vehicles (Amber/Orange Gradient) ── */}
         <Link
           href="/vehicles"
-          className="group relative flex flex-col justify-between rounded-2xl border border-amber-500/30 bg-gradient-to-br from-[#26180a] via-[#1c1207] to-[#160e05] p-6 shadow-xl hover:border-amber-500/60 transition-all duration-200 hover:-translate-y-1"
+          className="group relative order-5 flex flex-col justify-between rounded-2xl border border-amber-500/30 bg-gradient-to-br from-[#26180a] via-[#1c1207] to-[#160e05] p-6 shadow-xl hover:border-amber-500/60 transition-all duration-200 hover:-translate-y-1"
         >
           <div>
             <div className="flex items-center justify-between">
@@ -443,10 +458,10 @@ export default function MarketplacePage() {
           </div>
         </Link>
 
-        {/* ── CARD 5: Electronics (Teal/Emerald Gradient) ── */}
+        {/* ── Electronics (Teal/Emerald Gradient) ── */}
         <Link
           href="/electronics"
-          className="group relative flex flex-col justify-between rounded-2xl border border-teal-500/30 bg-gradient-to-br from-[#082220] via-[#061917] to-[#051413] p-6 shadow-xl hover:border-teal-500/60 transition-all duration-200 hover:-translate-y-1"
+          className="group relative order-6 flex flex-col justify-between rounded-2xl border border-teal-500/30 bg-gradient-to-br from-[#082220] via-[#061917] to-[#051413] p-6 shadow-xl hover:border-teal-500/60 transition-all duration-200 hover:-translate-y-1"
         >
           <div>
             <div className="flex items-center justify-between">
@@ -495,10 +510,10 @@ export default function MarketplacePage() {
           </div>
         </Link>
 
-        {/* ── CARD 6: Educational Videos (Violet/Purple Gradient) ── */}
+        {/* ── Educational Videos (Violet/Purple Gradient) ── */}
         <Link
           href="/educational-videos"
-          className="group relative flex flex-col justify-between rounded-2xl border border-violet-500/30 bg-gradient-to-br from-[#1a1133] via-[#140c26] to-[#0f0920] p-6 shadow-xl hover:border-violet-500/60 transition-all duration-200 hover:-translate-y-1"
+          className="group relative order-3 flex flex-col justify-between rounded-2xl border border-violet-500/30 bg-gradient-to-br from-[#1a1133] via-[#140c26] to-[#0f0920] p-6 shadow-xl hover:border-violet-500/60 transition-all duration-200 hover:-translate-y-1"
         >
           <div>
             <div className="flex items-center justify-between">
@@ -546,10 +561,10 @@ export default function MarketplacePage() {
           </div>
         </Link>
 
-        {/* ── CARD 7: Home & Furniture (Cyan/Teal Gradient) ── */}
+        {/* ── Home & Furniture (Cyan/Teal Gradient) ── */}
         <Link
           href="/home-furniture"
-          className="group relative flex flex-col justify-between rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-[#0a2029] via-[#07181f] to-[#061318] p-6 shadow-xl hover:border-cyan-500/60 transition-all duration-200 hover:-translate-y-1 md:col-span-2 lg:col-span-1"
+          className="group relative order-7 flex flex-col justify-between rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-[#0a2029] via-[#07181f] to-[#061318] p-6 shadow-xl hover:border-cyan-500/60 transition-all duration-200 hover:-translate-y-1 md:col-span-2 lg:col-span-1"
         >
           <div>
             <div className="flex items-center justify-between">

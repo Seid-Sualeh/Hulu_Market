@@ -2,6 +2,7 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/prom
 import { pool } from "../../config/db.js";
 import { getStorageAdapter } from "../../shared/storage/storage.service.js";
 import { AcademyServiceError } from "./academy.service.js";
+import { getOwnedCourseDetails } from "./academyCourses.service.js";
 import type {
   AcademyPhaseRecord,
   CourseArtworkVariant,
@@ -440,7 +441,7 @@ export async function loadAuthorizedCourseAndSnapshot(params: {
   userRole: "user" | "admin";
 }) {
   const [cRows] = await pool.query<RowDataPacket[]>(
-    `SELECT c.id, c.slug, c.status, c.approved_version_id, c.instructor_id,
+    `SELECT c.id, c.slug, c.status, c.approved_version_id, c.instructor_id, c.cover_image_url,
             u.first_name AS instructor_first_name, u.last_name AS instructor_last_name
      FROM academy_courses c
      JOIN users u ON c.instructor_id = u.id
@@ -453,14 +454,40 @@ export async function loadAuthorizedCourseAndSnapshot(params: {
   }
   const course = cRows[0];
   const courseId = Number(course.id);
+  const isOwnerInstructor = Number(course.instructor_id) === params.userId;
 
+  // Owner instructor or admin may preview unpublished/pending courses without any entitlement or purchase
   if (!course.approved_version_id) {
-    throw new AcademyServiceError(404, "This course does not have an approved version.");
+    if (!isOwnerInstructor && params.userRole !== "admin") {
+      throw new AcademyServiceError(404, "This course does not have an approved version.");
+    }
+    const owned = await getOwnedCourseDetails(courseId, Number(course.instructor_id));
+    return {
+      course,
+      courseId,
+      purchasedVersionId: 0,
+      isInstructorPreview: isOwnerInstructor,
+      version: {
+        id: 0,
+        version_number: owned.currentVersion,
+        title: owned.title,
+        category: owned.category,
+        short_description: owned.shortDescription,
+        summary: owned.summary,
+        learning_objectives_json: JSON.stringify(owned.learningObjectives),
+        level: owned.level,
+        language: owned.language,
+        duration: owned.duration,
+        artwork_variant: owned.artworkVariant,
+        cover_image_url: owned.coverImageUrl ?? null,
+      } as RowDataPacket,
+      snapshot: owned.phases ?? [],
+    };
   }
 
-  // Check authoritative entitlement (admin may inspect; buyers require active entitlement)
+  // Check authoritative entitlement (owner instructor & admin may preview; buyers require active entitlement)
   let purchasedVersionId = Number(course.approved_version_id);
-  if (params.userRole !== "admin") {
+  if (params.userRole !== "admin" && !isOwnerInstructor) {
     const [entRows] = await pool.query<RowDataPacket[]>(
       `SELECT id, status, purchased_version_id, revocation_reason, suspension_reason
        FROM academy_course_entitlements
@@ -530,6 +557,7 @@ export async function getAuthorizedCourseCurriculum(
     title: phase.title,
     shortDescription: phase.shortDescription,
     iconKey: phase.iconKey,
+    coverImageUrl: phase.coverImageUrl ?? null,
     topics: (phase.topics || []).map((topic) => ({
       id: topic.id,
       topicNumber: topic.topicNumber,
@@ -569,6 +597,9 @@ export async function getAuthorizedCourseCurriculum(
     language: String(version.language),
     duration: String(version.duration),
     artworkVariant: String(version.artwork_variant) as CourseArtworkVariant,
+    coverImageUrl: (version.cover_image_url || course.cover_image_url)
+      ? String(version.cover_image_url || course.cover_image_url)
+      : null,
     instructorName: `${String(course.instructor_first_name || "")} ${String(
       course.instructor_last_name || ""
     )}`.trim(),

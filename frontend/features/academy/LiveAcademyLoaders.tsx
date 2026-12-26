@@ -2,11 +2,21 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, CheckCircle2, ChevronLeft, ChevronRight, Download, FileText, Loader2, Lock } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Lock,
+} from "lucide-react";
 import { fetchBackend } from "@/lib/api";
 import AcademyPageShell from "./AcademyPageShell";
 import CourseOverview from "./CourseOverview";
-import CourseTopicOverview from "./CourseTopicOverview";
+import CourseTopicOverview, {
+  type CourseTopicLearningResource,
+} from "./CourseTopicOverview";
+import CourseVideoList from "./CourseVideoList";
 import TrackedYouTubePlayer from "./TrackedYouTubePlayer";
 import type {
   AcademyCategory,
@@ -82,6 +92,7 @@ interface ApiCoursePayload {
   language: string;
   duration: string;
   artworkVariant: CourseArtworkVariant;
+  coverImageUrl?: string | null;
   price?: number;
   phasesCount?: number;
   phases?: Array<{
@@ -89,6 +100,7 @@ interface ApiCoursePayload {
     title: string;
     shortDescription: string;
     iconKey: PreviewCoursePhase["iconKey"];
+    coverImageUrl?: string | null;
     topics?: Array<{
       title: string;
       videos?: Array<{ id?: number; videoNumber?: number; title: string; youtubeVideoId?: string; youtubeUrl: string }>;
@@ -109,6 +121,7 @@ function mapApiCourseToPreviewItem(c: ApiCoursePayload): {
     title: p.title,
     shortDescription: p.shortDescription,
     iconKey: p.iconKey || "globe",
+    coverImageUrl: p.coverImageUrl ?? null,
     topics: (p.topics || []).map((t, tIdx) => {
       const key = `${p.phaseNumber}:${tIdx + 1}`;
       resourcesByPhaseTopic[key] = t.learningResources || [];
@@ -146,6 +159,7 @@ function mapApiCourseToPreviewItem(c: ApiCoursePayload): {
       duration: c.duration || "",
       status: "Active",
       artworkVariant: c.artworkVariant || "web",
+      coverImageUrl: c.coverImageUrl ?? null,
       summary: c.summary || c.shortDescription,
       phases,
     },
@@ -398,11 +412,16 @@ export function LiveCoursePhaseClient({
     return <LockedAccessCard slug={slug} message="Requested course phase was not found." />;
   }
 
-  const phaseResources = Object.entries(resourcesMap)
-    .filter(([key]) => key.startsWith(`${phaseNumber}:`))
-    .flatMap(([, items]) => items);
-
   const phaseProgress = progress?.phases.find((p) => p.phaseNumber === phaseNumber);
+  const resourcesByTopic: Record<number, ApiLearningResource[]> = {};
+  phase.topics.forEach((_, index) => {
+    resourcesByTopic[index + 1] = resourcesMap[`${phaseNumber}:${index + 1}`] || [];
+  });
+  const courseId = course.courseId;
+  const downloadTopicResource = courseId
+    ? (resource: CourseTopicLearningResource) =>
+        handleDownloadResource(courseId, resource)
+    : undefined;
 
   return (
     <>
@@ -446,36 +465,14 @@ export function LiveCoursePhaseClient({
           )}
         </div>
       )}
-      <CourseTopicOverview course={course} phase={phase} courseSlug={slug} />
-      {course.courseId && phaseResources.length > 0 && (
-        <div className="mx-auto max-w-5xl px-4 pb-10 space-y-2">
-          <h2 className="text-sm font-semibold text-white">Authorized Learning Resources</h2>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {phaseResources.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                disabled={downloadingId === r.id}
-                onClick={() => handleDownloadResource(course.courseId!, r)}
-                className="flex items-center justify-between gap-3 rounded-xl border border-[#263342] bg-[#17212D] px-4 py-3 text-left text-xs text-slate-200 hover:border-[#D4AF37]/50 transition"
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <FileText size={15} className="text-[#D4AF37] shrink-0" />
-                  <span className="truncate font-medium">{r.title || r.originalFilename}</span>
-                </span>
-                <span className="inline-flex items-center gap-1 text-[#159B87] shrink-0 font-semibold">
-                  {downloadingId === r.id ? (
-                    <Loader2 size={13} className="animate-spin" />
-                  ) : (
-                    <Download size={13} />
-                  )}
-                  {r.fileFormat.toUpperCase()}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      <CourseTopicOverview
+        course={course}
+        phase={phase}
+        courseSlug={slug}
+        resourcesByTopic={resourcesByTopic}
+        downloadingResourceId={downloadingId}
+        onDownloadResource={downloadTopicResource}
+      />
     </>
   );
 }
@@ -685,6 +682,32 @@ export function LiveCourseVideoClient({
           </div>
         )}
 
+        <div className="space-y-2 rounded-xl border border-[#263342] bg-[#17212D] p-5 sm:p-6">
+          <p className="text-xs font-semibold text-slate-400">
+            {course.title} · Phase {phaseNumber}
+          </p>
+          <h2 className="text-lg font-semibold text-white sm:text-xl">{video.title}</h2>
+        </div>
+
+        <CourseVideoList
+          courseSlug={slug}
+          phaseNumber={phaseNumber}
+          topicNumber={topicNumber}
+          videoNumber={videoNumber}
+          videos={topic.videos.map((topicVideo, videoIndex) => {
+            const listedVideoNumber =
+              videosMap[key]?.[videoIndex]?.videoNumber ?? videoIndex + 1;
+
+            return {
+              title: topicVideo.title,
+              videoNumber: listedVideoNumber,
+              isWatched: currentTopicProg?.videos.find(
+                (progressVideo) => progressVideo.videoNumber === listedVideoNumber
+              )?.isWatched,
+            };
+          })}
+        />
+
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#263342] bg-[#17212D] p-4">
           {prevLesson ? (
             <Link
@@ -712,37 +735,6 @@ export function LiveCourseVideoClient({
             </Link>
           ) : (
             <span />
-          )}
-        </div>
-
-        <div className="rounded-xl border border-[#263342] bg-[#17212D] p-5 sm:p-6">
-          <p className="text-xs font-semibold text-slate-400">
-            {course.title} · Phase {phaseNumber}
-          </p>
-          <h2 className="mt-1 text-lg font-semibold text-white sm:text-xl">{video.title}</h2>
-          {currentTopicProg && (
-            <ul className="mt-4 divide-y divide-[#263342]">
-              {currentTopicProg.videos.map((v) => (
-                <li key={v.videoId}>
-                  <Link
-                    href={`/educational-videos/${slug}/phases/${phaseNumber}/topics/${topicNumber}/videos/${v.videoNumber}`}
-                    className="flex items-center justify-between gap-3 py-3 text-xs transition hover:text-[#38D4BC]"
-                  >
-                    <span className="inline-flex items-center gap-2 font-medium text-slate-200">
-                      <span
-                        className={`size-2.5 rounded-full ${
-                          v.isWatched ? "bg-[#159B87]" : "bg-rose-500"
-                        }`}
-                      />
-                      {v.title}
-                    </span>
-                    <span className={v.isWatched ? "text-[#38D4BC] font-bold" : "text-rose-400"}>
-                      {v.isWatched ? "Watched" : "Unwatched"}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
           )}
         </div>
       </section>

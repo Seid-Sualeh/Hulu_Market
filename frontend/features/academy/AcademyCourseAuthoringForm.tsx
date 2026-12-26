@@ -20,7 +20,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { fetchBackend } from "@/lib/api";
+import { fetchBackend, resolveImageUrl } from "@/lib/api";
 
 interface ResourceItem {
   id: number;
@@ -54,6 +54,7 @@ interface PhaseItem {
   title: string;
   shortDescription: string;
   iconKey: "globe" | "code" | "layout" | "server" | "rocket";
+  coverImageUrl?: string | null;
   topics: TopicItem[];
 }
 
@@ -69,6 +70,7 @@ interface CourseDetail {
   language: string;
   duration: string;
   artworkVariant: string;
+  coverImageUrl?: string | null;
   price: number;
   status: string;
   latestRejectionReason?: string | null;
@@ -112,6 +114,8 @@ export default function AcademyCourseAuthoringForm() {
   const [language, setLanguage] = useState("English");
   const [duration, setDuration] = useState("");
   const [artworkVariant, setArtworkVariant] = useState<string>("web");
+  const [coverImageUrl, setCoverImageUrl] = useState<string>("");
+  const [uploadingCourseCover, setUploadingCourseCover] = useState(false);
   const [price, setPrice] = useState("");
   const [ownershipDeclared, setOwnershipDeclared] = useState(false);
 
@@ -127,6 +131,32 @@ export default function AcademyCourseAuthoringForm() {
   const [newPhaseTitle, setNewPhaseTitle] = useState("");
   const [newPhaseDesc, setNewPhaseDesc] = useState("");
   const [newPhaseIcon, setNewPhaseIcon] = useState<(typeof ICON_OPTIONS)[number]>("globe");
+  const [newPhaseCoverUrl, setNewPhaseCoverUrl] = useState<string>("");
+  const [uploadingPhaseCover, setUploadingPhaseCover] = useState(false);
+
+  const uploadCoverImage = async (file: File): Promise<string | null> => {
+    const allowed = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+    if (!allowed.includes(file.type)) {
+      setFormError("Cover image must be a JPG, PNG, WebP, or GIF file.");
+      return null;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setFormError("Cover image must be 5 MB or smaller.");
+      return null;
+    }
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetchBackend("/upload?visibility=public", {
+      method: "POST",
+      body: fd,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.url) {
+      setFormError(data.error || "Failed to upload cover image. Please try again.");
+      return null;
+    }
+    return String(data.url);
+  };
 
   const [topicDrafts, setTopicDrafts] = useState<Record<number, { title: string; description: string }>>({});
   const [videoDrafts, setVideoDrafts] = useState<Record<number, { title: string; url: string; description: string }>>({});
@@ -142,6 +172,7 @@ export default function AcademyCourseAuthoringForm() {
       setLanguage("English");
       setDuration("");
       setArtworkVariant("web");
+      setCoverImageUrl("");
       setPrice("");
       setOwnershipDeclared(false);
       return;
@@ -155,6 +186,7 @@ export default function AcademyCourseAuthoringForm() {
     setLanguage(course.language || "English");
     setDuration(course.duration || "");
     setArtworkVariant(course.artworkVariant || "web");
+    setCoverImageUrl(course.coverImageUrl || "");
     setPrice(String(course.price ?? ""));
     setOwnershipDeclared(true);
   };
@@ -267,6 +299,10 @@ export default function AcademyCourseAuthoringForm() {
       setFormError("Please enter a valid positive course price (ETB).");
       return;
     }
+    if (!coverImageUrl.trim()) {
+      setFormError("A course cover image is mandatory. Please upload a cover image before saving.");
+      return;
+    }
     if (!activeCourse && !ownershipDeclared) {
       setFormError("You must confirm the content ownership declaration.");
       return;
@@ -284,6 +320,7 @@ export default function AcademyCourseAuthoringForm() {
         language: language.trim(),
         duration: duration.trim(),
         artworkVariant,
+        coverImageUrl: coverImageUrl.trim(),
         price: numPrice,
         ownershipDeclared: true,
       };
@@ -331,6 +368,10 @@ export default function AcademyCourseAuthoringForm() {
       setFormError("Phase title (min 3 chars) and short description (min 5 chars) are required.");
       return;
     }
+    if (!newPhaseCoverUrl.trim()) {
+      setFormError("A phase cover image is mandatory. Please upload a phase image before adding the phase.");
+      return;
+    }
     setBusyKey("add-phase");
     try {
       const res = await fetchBackend(`/academy/instructor/courses/${activeCourse.id}/phases`, {
@@ -340,6 +381,7 @@ export default function AcademyCourseAuthoringForm() {
           title: newPhaseTitle.trim(),
           shortDescription: newPhaseDesc.trim(),
           iconKey: newPhaseIcon,
+          coverImageUrl: newPhaseCoverUrl.trim(),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -349,6 +391,7 @@ export default function AcademyCourseAuthoringForm() {
       }
       setNewPhaseTitle("");
       setNewPhaseDesc("");
+      setNewPhaseCoverUrl("");
       setExpandedPhaseId(data.phase?.id ?? null);
       await refreshActive(activeCourse.id);
     } finally {
@@ -795,9 +838,48 @@ export default function AcademyCourseAuthoringForm() {
           </div>
         </div>
 
+        <div className="space-y-2 rounded-xl border border-[#263342] bg-[#0B0F17] p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold text-slate-200">
+                Course Cover Image * <span className="text-[11px] font-normal text-slate-400">(JPG, PNG, WebP, GIF · max 5 MB)</span>
+              </p>
+            </div>
+            {canEdit && (
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3 py-1.5 text-xs font-bold text-[#D4AF37] hover:bg-[#D4AF37]/20">
+                {uploadingCourseCover ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
+                <span>{coverImageUrl ? "Replace Cover Image" : "Upload Cover Image"}</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    setUploadingCourseCover(true);
+                    try {
+                      const url = await uploadCoverImage(file);
+                      if (url) setCoverImageUrl(url);
+                    } finally {
+                      setUploadingCourseCover(false);
+                    }
+                  }}
+                />
+              </label>
+            )}
+          </div>
+          {coverImageUrl && (
+            <div className="h-36 w-full max-w-sm overflow-hidden rounded-lg border border-[#263342] bg-[#111923]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={resolveImageUrl(coverImageUrl)} alt="Course cover preview" className="size-full object-cover" />
+            </div>
+          )}
+        </div>
+
         <div className="grid gap-3 sm:grid-cols-2 items-center">
           <div className="space-y-1">
-            <label htmlFor="ac-art" className="text-xs font-semibold text-slate-300">Artwork Style</label>
+            <label htmlFor="ac-art" className="text-xs font-semibold text-slate-300">Fallback Artwork Style</label>
             <select
               id="ac-art"
               disabled={!canEdit}
@@ -850,37 +932,69 @@ export default function AcademyCourseAuthoringForm() {
 
           {/* Add Phase */}
           {canEdit && (
-            <div className="grid gap-2 rounded-xl border border-[#263342] bg-[#0B0F17] p-3 sm:grid-cols-12">
-              <input
-                type="text"
-                placeholder="New Phase Title"
-                value={newPhaseTitle}
-                onChange={(e) => setNewPhaseTitle(e.target.value)}
-                className="sm:col-span-4 rounded-lg border border-[#263342] bg-[#111923] px-3 py-2 text-xs text-white"
-              />
-              <input
-                type="text"
-                placeholder="Short Description"
-                value={newPhaseDesc}
-                onChange={(e) => setNewPhaseDesc(e.target.value)}
-                className="sm:col-span-4 rounded-lg border border-[#263342] bg-[#111923] px-3 py-2 text-xs text-white"
-              />
-              <select
-                value={newPhaseIcon}
-                onChange={(e) => setNewPhaseIcon(e.target.value as (typeof ICON_OPTIONS)[number])}
-                className="sm:col-span-2 rounded-lg border border-[#263342] bg-[#111923] px-2 py-2 text-xs text-white"
-              >
-                {ICON_OPTIONS.map((i) => <option key={i} value={i}>{i}</option>)}
-              </select>
-              <button
-                type="button"
-                disabled={busyKey === "add-phase"}
-                onClick={() => void handleAddPhase()}
-                className="sm:col-span-2 inline-flex items-center justify-center gap-1 rounded-lg bg-[#159B87] px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
-              >
-                <Plus size={13} />
-                <span>Add Phase</span>
-              </button>
+            <div className="space-y-2 rounded-xl border border-[#263342] bg-[#0B0F17] p-3">
+              <div className="grid gap-2 sm:grid-cols-12">
+                <input
+                  type="text"
+                  placeholder="New Phase Title *"
+                  value={newPhaseTitle}
+                  onChange={(e) => setNewPhaseTitle(e.target.value)}
+                  className="sm:col-span-4 rounded-lg border border-[#263342] bg-[#111923] px-3 py-2 text-xs text-white"
+                />
+                <input
+                  type="text"
+                  placeholder="Short Description *"
+                  value={newPhaseDesc}
+                  onChange={(e) => setNewPhaseDesc(e.target.value)}
+                  className="sm:col-span-4 rounded-lg border border-[#263342] bg-[#111923] px-3 py-2 text-xs text-white"
+                />
+                <select
+                  value={newPhaseIcon}
+                  onChange={(e) => setNewPhaseIcon(e.target.value as (typeof ICON_OPTIONS)[number])}
+                  className="sm:col-span-2 rounded-lg border border-[#263342] bg-[#111923] px-2 py-2 text-xs text-white"
+                >
+                  {ICON_OPTIONS.map((i) => <option key={i} value={i}>{i}</option>)}
+                </select>
+                <button
+                  type="button"
+                  disabled={busyKey === "add-phase" || uploadingPhaseCover}
+                  onClick={() => void handleAddPhase()}
+                  className="sm:col-span-2 inline-flex items-center justify-center gap-1 rounded-lg bg-[#159B87] px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
+                >
+                  <Plus size={13} />
+                  <span>Add Phase</span>
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3 py-1.5 text-[11px] font-bold text-[#D4AF37] hover:bg-[#D4AF37]/20">
+                  {uploadingPhaseCover ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
+                  <span>{newPhaseCoverUrl ? "Replace Phase Image *" : "Upload Phase Image *"}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      setUploadingPhaseCover(true);
+                      try {
+                        const url = await uploadCoverImage(file);
+                        if (url) setNewPhaseCoverUrl(url);
+                      } finally {
+                        setUploadingPhaseCover(false);
+                      }
+                    }}
+                  />
+                </label>
+                {newPhaseCoverUrl && (
+                  <div className="flex items-center gap-2 text-[11px] text-[#38D4BC]">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={resolveImageUrl(newPhaseCoverUrl)} alt="Phase cover preview" className="size-8 rounded object-cover border border-[#159B87]/40" />
+                    <span>Phase image uploaded</span>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

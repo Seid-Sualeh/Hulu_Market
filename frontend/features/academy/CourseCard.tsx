@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { Clock, Globe2, Layers, UserCheck } from "lucide-react";
 import CourseArtwork from "./CourseArtwork";
+import { resolveImageUrl } from "@/lib/api";
 import type { PreviewCourseItem } from "./previewCourses";
 
 interface CourseCardProps {
@@ -16,9 +17,20 @@ export default function CourseCard({ course, onSelect }: CourseCardProps) {
 
   const cardContent = (
     <>
-      {/* Original Cover Illustration + Status Overlay */}
+      {/* Course Cover Image (or fallback illustration) + Status Overlay */}
       <div className="relative w-full">
-        <CourseArtwork variant={course.artworkVariant} />
+        {course.coverImageUrl ? (
+          <div className="aspect-[16/10] w-full overflow-hidden bg-[#0B0F17]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={resolveImageUrl(course.coverImageUrl)}
+              alt={course.title}
+              className="size-full object-cover transition-transform duration-300 group-hover:scale-105"
+            />
+          </div>
+        ) : (
+          <CourseArtwork variant={course.artworkVariant} />
+        )}
         <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
           <span className="rounded-full border border-[#D4AF37]/40 bg-[#0B0F17]/90 px-2.5 py-1 text-[11px] font-semibold text-[#D4AF37] backdrop-blur-sm">
             {course.level}

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, ChevronDown, ChevronRight, Play } from "lucide-react";
+import { ArrowLeft, ChevronRight } from "lucide-react";
 import type {
   PreviewCourseItem,
   PreviewCoursePhase,
@@ -7,6 +7,7 @@ import type {
 } from "./previewCourses";
 import { resolveCourseVideoSource } from "./courseVideoSource";
 import CourseVideoPlayerFrame from "./CourseVideoPlayerFrame";
+import CourseVideoList from "./CourseVideoList";
 import AcademyPageShell from "./AcademyPageShell";
 
 interface CourseTopicVideoPlayerProps {
@@ -78,54 +79,13 @@ export default function CourseTopicVideoPlayer({
           </p>
         </div>
 
-        <details
-          open
-          className="group overflow-hidden rounded-xl border border-[#263342] bg-[#17212D] shadow-sm"
-        >
-          <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 bg-[#17212D] px-5 py-4 text-sm font-semibold text-white marker:hidden transition hover:bg-[#1A2634] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#D4AF37] sm:px-7">
-            <span className="inline-flex items-center gap-2">
-              <span className="grid size-6 place-items-center rounded-md bg-[#159B87] text-white">
-                <Play size={11} fill="currentColor" />
-              </span>
-              Videos
-            </span>
-            <ChevronDown
-              size={18}
-              aria-hidden="true"
-              className="shrink-0 text-[#159B87] transition-transform duration-200 group-open:rotate-180"
-            />
-          </summary>
-          <ul className="divide-y divide-[#263342] px-5 sm:px-7">
-            {topic.videos.map((video, videoIndex) => {
-              const isCurrentVideo = videoIndex + 1 === videoNumber;
-
-              return (
-                <li key={`${video.title}-${videoIndex}`}>
-                  <Link
-                    href={`${topicHref}/topics/${topicNumber}/videos/${videoIndex + 1}`}
-                    aria-current={isCurrentVideo ? "page" : undefined}
-                    className={`flex items-center gap-3 py-4 text-sm transition ${
-                      isCurrentVideo
-                        ? "font-semibold text-[#B18428]"
-                        : "text-slate-300 hover:text-[#38D4BC]"
-                    }`}
-                  >
-                    <span
-                      className={`grid size-6 shrink-0 place-items-center rounded ${
-                        isCurrentVideo
-                          ? "bg-[#D4AF37] text-white"
-                          : "bg-emerald-100 text-emerald-700"
-                      }`}
-                    >
-                      <Play size={11} fill="currentColor" />
-                    </span>
-                    <span>{video.title}</span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </details>
+        <CourseVideoList
+          courseSlug={courseSlug}
+          phaseNumber={phase.phaseNumber}
+          topicNumber={topicNumber}
+          videoNumber={videoNumber}
+          videos={topic.videos}
+        />
       </section>
     </AcademyPageShell>
   );

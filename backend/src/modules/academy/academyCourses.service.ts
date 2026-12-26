@@ -100,6 +100,7 @@ function mapCourseRow(row: RowDataPacket): AcademyCourseRecord {
     language: String(row.language || ""),
     duration: String(row.duration || ""),
     artworkVariant: row.artwork_variant as CourseArtworkVariant,
+    coverImageUrl: row.cover_image_url ? String(row.cover_image_url) : null,
     price: Number(row.price),
     ownershipDeclared: Boolean(row.ownership_declared),
     declaredAt: row.declared_at ? new Date(row.declared_at).toISOString() : null,
@@ -145,6 +146,28 @@ function mapVideoRow(row: RowDataPacket): AcademyVideoRecord {
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
   };
+}
+
+function validateCoverImageUrl(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+  if (trimmed.length > 500 || trimmed.includes("..") || trimmed.includes("/uploads/private")) {
+    throw new AcademyServiceError(400, "Invalid or unsafe cover image URL.");
+  }
+  if (trimmed.startsWith("/uploads/public/")) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      throw new AcademyServiceError(400, "Cover image URL must use http:// or https://.");
+    }
+    return parsed.href;
+  } catch (err) {
+    if (err instanceof AcademyServiceError) throw err;
+    throw new AcademyServiceError(400, "Cover image URL must be a valid uploaded image URL.");
+  }
 }
 
 function validateCoursePayload(raw: Record<string, unknown>, isCreate: boolean) {
@@ -218,6 +241,8 @@ function validateCoursePayload(raw: Record<string, unknown>, isCreate: boolean) 
     );
   }
 
+  const coverImageUrl = validateCoverImageUrl(raw.coverImageUrl);
+
   return {
     title,
     slug,
@@ -229,6 +254,7 @@ function validateCoursePayload(raw: Record<string, unknown>, isCreate: boolean) 
     language,
     duration,
     artworkVariant: artworkVariant as CourseArtworkVariant,
+    coverImageUrl,
     price: Math.round(price * 100) / 100,
   };
 }
@@ -286,9 +312,9 @@ export async function createDraftCourse(
     const [res] = await conn.query<ResultSetHeader>(
       `INSERT INTO academy_courses (
         instructor_id, title, slug, category, short_description, summary,
-        learning_objectives_json, level, language, duration, artwork_variant,
+        learning_objectives_json, level, language, duration, artwork_variant, cover_image_url,
         price, ownership_declared, declared_at, status, current_version
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, NOW(), 'draft', 1)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, NOW(), 'draft', 1)`,
       [
         instructorId,
         clean.title,
@@ -301,6 +327,7 @@ export async function createDraftCourse(
         clean.language,
         clean.duration,
         clean.artworkVariant,
+        clean.coverImageUrl,
         clean.price,
       ]
     );
@@ -428,6 +455,7 @@ export async function getOwnedCourseDetails(
       title: String(r.title || ""),
       shortDescription: String(r.short_description || ""),
       iconKey: r.icon_key as PhaseIconKey,
+      coverImageUrl: r.cover_image_url ? String(r.cover_image_url) : null,
       topics: topicsByPhase.get(phaseId) ?? [],
       createdAt: new Date(r.created_at).toISOString(),
       updatedAt: new Date(r.updated_at).toISOString(),
@@ -465,7 +493,7 @@ export async function updateDraftCourse(
       `UPDATE academy_courses
        SET title = ?, slug = ?, category = ?, short_description = ?, summary = ?,
            learning_objectives_json = ?, level = ?, language = ?, duration = ?,
-           artwork_variant = ?, price = ?
+           artwork_variant = ?, cover_image_url = COALESCE(?, cover_image_url), price = ?
        WHERE id = ?`,
       [
         clean.title,
@@ -478,6 +506,7 @@ export async function updateDraftCourse(
         clean.language,
         clean.duration,
         clean.artworkVariant,
+        clean.coverImageUrl,
         clean.price,
         courseId,
       ]
@@ -588,6 +617,7 @@ export async function createPhase(
   if (!VALID_ICON_KEYS.has(iconKey)) {
     throw new AcademyServiceError(400, "Invalid phase icon key.");
   }
+  const coverImageUrl = validateCoverImageUrl(rawBody.coverImageUrl);
 
   const conn = await pool.getConnection();
   try {
@@ -601,9 +631,9 @@ export async function createPhase(
     const nextNum = Number(maxRows[0].max_num) + 1;
 
     const [res] = await conn.query<ResultSetHeader>(
-      `INSERT INTO academy_phases (course_id, phase_number, title, short_description, icon_key)
-       VALUES (?, ?, ?, ?, ?)`,
-      [courseId, nextNum, title, shortDescription, iconKey]
+      `INSERT INTO academy_phases (course_id, phase_number, title, short_description, icon_key, cover_image_url)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [courseId, nextNum, title, shortDescription, iconKey, coverImageUrl]
     );
 
     const phaseId = res.insertId;
@@ -629,6 +659,7 @@ export async function createPhase(
       title: String(rows[0].title),
       shortDescription: String(rows[0].short_description),
       iconKey: rows[0].icon_key as PhaseIconKey,
+      coverImageUrl: rows[0].cover_image_url ? String(rows[0].cover_image_url) : null,
       topics: [],
       createdAt: new Date(rows[0].created_at).toISOString(),
       updatedAt: new Date(rows[0].updated_at).toISOString(),
@@ -664,6 +695,7 @@ export async function updatePhase(
   if (!VALID_ICON_KEYS.has(iconKey)) {
     throw new AcademyServiceError(400, "Invalid phase icon key.");
   }
+  const coverImageUrl = validateCoverImageUrl(rawBody.coverImageUrl);
 
   const conn = await pool.getConnection();
   try {
@@ -680,8 +712,8 @@ export async function updatePhase(
     }
 
     await conn.query(
-      "UPDATE academy_phases SET title = ?, short_description = ?, icon_key = ? WHERE id = ?",
-      [title, shortDescription, iconKey, phaseId]
+      "UPDATE academy_phases SET title = ?, short_description = ?, icon_key = ?, cover_image_url = COALESCE(?, cover_image_url) WHERE id = ?",
+      [title, shortDescription, iconKey, coverImageUrl, phaseId]
     );
 
     await writeCourseAuditLog(conn, {

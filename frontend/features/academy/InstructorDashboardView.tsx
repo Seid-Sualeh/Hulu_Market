@@ -213,7 +213,15 @@ export default function InstructorDashboardView() {
                           </span>
                         </td>
                         <td className="px-4 py-3 text-rose-300">
-                          {c.latestRejectionReason || "—"}
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span>{c.latestRejectionReason || "—"}</span>
+                            <Link
+                              href={`/educational-videos/${c.slug}`}
+                              className="inline-flex shrink-0 items-center rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-2.5 py-1 text-[11px] font-semibold text-[#D4AF37] hover:bg-[#D4AF37]/20"
+                            >
+                              Preview
+                            </Link>
+                          </div>
                         </td>
                       </tr>
                     ))

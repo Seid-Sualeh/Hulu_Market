@@ -155,6 +155,7 @@ export interface AcademyPhaseRecord {
   title: string;
   shortDescription: string;
   iconKey: PhaseIconKey;
+  coverImageUrl?: string | null;
   topics: AcademyTopicRecord[];
   createdAt: string;
   updatedAt: string;
@@ -173,6 +174,7 @@ export interface AcademyCourseRecord {
   language: string;
   duration: string;
   artworkVariant: CourseArtworkVariant;
+  coverImageUrl?: string | null;
   price: number;
   ownershipDeclared: boolean;
   declaredAt: string | null;
@@ -213,6 +215,7 @@ export interface AcademyCourseVersionRecord {
   language: string;
   duration: string;
   artworkVariant: CourseArtworkVariant;
+  coverImageUrl?: string | null;
   price: number;
   curriculumSnapshot: AcademyPhaseRecord[];
   moderationStatus: CourseVersionModerationStatus;

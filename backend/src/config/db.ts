@@ -943,6 +943,9 @@ export async function initDatabase(): Promise<boolean> {
 
     await safeAddColumn(conn, "academy_courses", "approved_version_id", "INT NULL DEFAULT NULL");
     await safeAddColumn(conn, "academy_courses", "latest_rejection_reason", "TEXT NULL DEFAULT NULL");
+    await safeAddColumn(conn, "academy_courses", "cover_image_url", "VARCHAR(500) NULL DEFAULT NULL");
+    await safeAddColumn(conn, "academy_phases", "cover_image_url", "VARCHAR(500) NULL DEFAULT NULL");
+    await safeAddColumn(conn, "academy_course_versions", "cover_image_url", "VARCHAR(500) NULL DEFAULT NULL");
 
     // 29. Hulu Market Academy: Course-Access Investigations (Phase 4)
     await conn.query(`

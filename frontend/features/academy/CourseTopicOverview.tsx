@@ -2,14 +2,24 @@ import Link from "next/link";
 import {
   ArrowLeft,
   ChevronDown,
+  Download,
   ExternalLink,
   FileText,
+  Loader2,
   Play,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import CoursePhaseIcon from "./CoursePhaseIcon";
 import AcademyPageShell from "./AcademyPageShell";
 import type { PreviewCourseItem, PreviewCoursePhase } from "./previewCourses";
+
+export interface CourseTopicLearningResource {
+  id: number;
+  title: string;
+  originalFilename: string;
+  fileFormat: string;
+  fileSizeBytes: number;
+}
 
 function ResourceAccordion({
   title,
@@ -42,12 +52,18 @@ interface CourseTopicOverviewProps {
   course: PreviewCourseItem;
   phase: PreviewCoursePhase;
   courseSlug: string;
+  resourcesByTopic?: Record<number, CourseTopicLearningResource[]>;
+  downloadingResourceId?: number | null;
+  onDownloadResource?: (resource: CourseTopicLearningResource) => void;
 }
 
 export default function CourseTopicOverview({
   course,
   phase,
   courseSlug,
+  resourcesByTopic,
+  downloadingResourceId = null,
+  onDownloadResource,
 }: CourseTopicOverviewProps) {
   const courseHref = `/educational-videos/${courseSlug}`;
 
@@ -162,7 +178,40 @@ export default function CourseTopicOverview({
                 title="Class notes"
                 icon={<FileText size={16} className="text-[#D4AF37]" />}
               >
-                {topic.notesUrl.trim() ? (
+                {onDownloadResource && (resourcesByTopic?.[index + 1]?.length ?? 0) > 0 ? (
+                  <ul className="space-y-2">
+                    {resourcesByTopic?.[index + 1]?.map((resource) => {
+                      const isDownloading = downloadingResourceId === resource.id;
+
+                      return (
+                        <li key={resource.id}>
+                          <button
+                            type="button"
+                            disabled={isDownloading}
+                            aria-busy={isDownloading}
+                            onClick={() => onDownloadResource(resource)}
+                            className="flex min-h-14 w-full items-center justify-between gap-3 rounded-lg border border-[#263342] bg-[#0B0F17] px-4 py-3 text-left text-sm text-slate-200 transition hover:border-[#D4AF37]/50 disabled:cursor-wait disabled:opacity-70"
+                          >
+                            <span className="flex min-w-0 items-center gap-3">
+                              <FileText size={19} className="shrink-0 text-[#D4AF37]" />
+                              <span className="truncate font-medium">
+                                {resource.title || resource.originalFilename}
+                              </span>
+                            </span>
+                            <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold text-[#159B87]">
+                              {isDownloading ? (
+                                <Loader2 size={15} className="animate-spin" />
+                              ) : (
+                                <Download size={15} />
+                              )}
+                              {resource.fileFormat.toUpperCase()}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : topic.notesUrl.trim() ? (
                   resourceLink(topic.notesUrl, "Class notes")
                 ) : (
                   <div className="flex items-center gap-3 rounded-lg border border-[#263342] bg-[#0B0F17] px-4 py-3">

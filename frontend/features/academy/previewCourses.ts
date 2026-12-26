@@ -48,6 +48,7 @@ export interface PreviewCoursePhase {
   title: string;
   shortDescription: string;
   iconKey: PhaseIconKey;
+  coverImageUrl?: string | null;
   topics: PreviewCourseTopic[];
 }
 
@@ -81,6 +82,7 @@ export interface PreviewCourseItem {
   id: string;
   courseId?: number;
   price?: number;
+  coverImageUrl?: string | null;
   slug?: string;
   title: string;
   category: AcademyCategory;

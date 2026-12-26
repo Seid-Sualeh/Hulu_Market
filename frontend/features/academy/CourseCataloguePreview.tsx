@@ -53,6 +53,7 @@ export default function CourseCataloguePreview() {
           duration: String(c.duration || ""),
           status: "Active",
           artworkVariant: (c.artworkVariant as PreviewCourseItem["artworkVariant"]) || "web",
+          coverImageUrl: typeof c.coverImageUrl === "string" ? c.coverImageUrl : null,
           summary: String(c.summary || c.shortDescription || ""),
         }));
         setLiveCourses(mapped);

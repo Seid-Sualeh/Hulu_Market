@@ -969,6 +969,7 @@ export async function listPublicCatalogueCourses(filters?: {
        c.id AS course_id,
        c.slug,
        c.status AS course_status,
+       c.cover_image_url AS course_cover_image_url,
        v.id AS version_id,
        v.version_number,
        v.title,
@@ -1012,6 +1013,9 @@ export async function listPublicCatalogueCourses(filters?: {
       language: String(row.language),
       duration: String(row.duration),
       artworkVariant: row.artwork_variant as CourseArtworkVariant,
+      coverImageUrl: (row.cover_image_url || row.course_cover_image_url)
+        ? String(row.cover_image_url || row.course_cover_image_url)
+        : null,
       price: Number(row.price),
       phasesCount: snapshot.length,
       status: "Active" as const,
@@ -1024,6 +1028,7 @@ export async function getPublicCatalogueCourseBySlug(slug: string) {
     `SELECT
        c.id AS course_id,
        c.slug,
+       c.cover_image_url AS course_cover_image_url,
        v.id AS version_id,
        v.version_number,
        v.title,
@@ -1057,6 +1062,7 @@ export async function getPublicCatalogueCourseBySlug(slug: string) {
     title: p.title,
     shortDescription: p.shortDescription,
     iconKey: p.iconKey,
+    coverImageUrl: p.coverImageUrl ?? null,
     topicsCount: Array.isArray(p.topics) ? p.topics.length : 0,
   }));
 
@@ -1078,6 +1084,9 @@ export async function getPublicCatalogueCourseBySlug(slug: string) {
     language: String(row.language),
     duration: String(row.duration),
     artworkVariant: row.artwork_variant as CourseArtworkVariant,
+    coverImageUrl: (row.cover_image_url || row.course_cover_image_url)
+      ? String(row.cover_image_url || row.course_cover_image_url)
+      : null,
     price: Number(row.price),
     phasesCount: publicPhases.length,
     phases: publicPhases,

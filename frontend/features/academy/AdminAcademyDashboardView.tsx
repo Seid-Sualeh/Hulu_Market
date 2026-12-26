@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { fetchBackend } from "@/lib/api";
 import AcademyPageShell from "./AcademyPageShell";
+import AdminCourseModerationSection from "./AdminCourseModerationSection";
 
 interface AdminAcademyDashboardData {
   statistics: {
@@ -571,6 +572,14 @@ export default function AdminAcademyDashboardView() {
               </div>
             )}
           </section>
+
+          {/* Course Submissions & Approval Queue */}
+          <AdminCourseModerationSection
+            onDecisionCompleted={async (message) => {
+              setStatusMsg(message);
+              await loadDashboard();
+            }}
+          />
 
           {/* Outbox Sync */}
           <section className="rounded-2xl border border-[#263342] bg-[#17212D] p-4 space-y-3">

@@ -245,6 +245,16 @@ function SellPageInner() {
       icon: <PanelsTopLeft size={18} />,
     },
     {
+      id: "ebooks-digital",
+      label: "Ebooks & Digital Products",
+      icon: <BookOpen size={18} />,
+    },
+    {
+      id: "educational-videos",
+      label: "Educational Videos",
+      icon: <Clapperboard size={18} />,
+    },
+    {
       id: "houses-properties",
       label: "Houses & Properties",
       icon: <House size={18} />,
@@ -258,16 +268,6 @@ function SellPageInner() {
       id: "electronics",
       label: "Electronics",
       icon: <Monitor size={18} />,
-    },
-    {
-      id: "ebooks-digital",
-      label: "Ebooks & Digital Products",
-      icon: <BookOpen size={18} />,
-    },
-    {
-      id: "educational-videos",
-      label: "Educational Videos",
-      icon: <Clapperboard size={18} />,
     },
     {
       id: "home-furniture",
