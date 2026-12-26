@@ -152,7 +152,7 @@ function validateCoverImageUrl(raw: unknown): string | null {
   if (raw === undefined || raw === null) return null;
   const trimmed = String(raw).trim();
   if (!trimmed) return null;
-  if (trimmed.length > 500 || trimmed.includes("..") || trimmed.includes("/uploads/private")) {
+  if (trimmed.length > 500 || trimmed.includes("..") || trimmed.toLowerCase().includes("/uploads/private")) {
     throw new AcademyServiceError(400, "Invalid or unsafe cover image URL.");
   }
   if (trimmed.startsWith("/uploads/public/")) {
@@ -167,6 +167,25 @@ function validateCoverImageUrl(raw: unknown): string | null {
   } catch (err) {
     if (err instanceof AcademyServiceError) throw err;
     throw new AcademyServiceError(400, "Cover image URL must be a valid uploaded image URL.");
+  }
+}
+
+export async function assertInstructorOwnsCoverImage(
+  instructorId: number,
+  publicUrl: string
+): Promise<void> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT id
+     FROM academy_cover_image_uploads
+     WHERE instructor_id = ? AND public_url = ?
+     LIMIT 1`,
+    [instructorId, publicUrl]
+  );
+  if (rows.length === 0) {
+    throw new AcademyServiceError(
+      403,
+      "This cover image was not uploaded by your instructor account. Upload your own image to continue."
+    );
   }
 }
 
@@ -242,6 +261,9 @@ function validateCoursePayload(raw: Record<string, unknown>, isCreate: boolean) 
   }
 
   const coverImageUrl = validateCoverImageUrl(raw.coverImageUrl);
+  if (isCreate && !coverImageUrl) {
+    throw new AcademyServiceError(400, "A course cover image is required before saving the course.");
+  }
 
   return {
     title,
@@ -294,6 +316,10 @@ export async function createDraftCourse(
   rawBody: Record<string, unknown>
 ): Promise<AcademyCourseRecord> {
   const clean = validateCoursePayload(rawBody, true);
+  if (!clean.coverImageUrl) {
+    throw new AcademyServiceError(400, "A course cover image is required before saving the course.");
+  }
+  await assertInstructorOwnsCoverImage(instructorId, clean.coverImageUrl);
 
   const conn = await pool.getConnection();
   try {
@@ -477,7 +503,25 @@ export async function updateDraftCourse(
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await assertOwnedCourseForUpdate(conn, courseId, instructorId, ["draft", "rejected"]);
+    const existingCourse = await assertOwnedCourseForUpdate(
+      conn,
+      courseId,
+      instructorId,
+      ["draft", "rejected"]
+    );
+    const existingCoverImageUrl = existingCourse.cover_image_url
+      ? String(existingCourse.cover_image_url)
+      : null;
+    const nextCoverImageUrl = clean.coverImageUrl ?? existingCoverImageUrl;
+    if (!nextCoverImageUrl) {
+      throw new AcademyServiceError(
+        400,
+        "A course cover image is required before saving the course."
+      );
+    }
+    if (clean.coverImageUrl && clean.coverImageUrl !== existingCoverImageUrl) {
+      await assertInstructorOwnsCoverImage(instructorId, clean.coverImageUrl);
+    }
 
     const [dupSlug] = await conn.query<RowDataPacket[]>(
       "SELECT id FROM academy_courses WHERE slug = ? AND id <> ? LIMIT 1",
@@ -506,7 +550,7 @@ export async function updateDraftCourse(
         clean.language,
         clean.duration,
         clean.artworkVariant,
-        clean.coverImageUrl,
+        nextCoverImageUrl,
         clean.price,
         courseId,
       ]
@@ -618,6 +662,10 @@ export async function createPhase(
     throw new AcademyServiceError(400, "Invalid phase icon key.");
   }
   const coverImageUrl = validateCoverImageUrl(rawBody.coverImageUrl);
+  if (!coverImageUrl) {
+    throw new AcademyServiceError(400, "A phase cover image is required before saving the phase.");
+  }
+  await assertInstructorOwnsCoverImage(instructorId, coverImageUrl);
 
   const conn = await pool.getConnection();
   try {
@@ -695,7 +743,7 @@ export async function updatePhase(
   if (!VALID_ICON_KEYS.has(iconKey)) {
     throw new AcademyServiceError(400, "Invalid phase icon key.");
   }
-  const coverImageUrl = validateCoverImageUrl(rawBody.coverImageUrl);
+  const requestedCoverImageUrl = validateCoverImageUrl(rawBody.coverImageUrl);
 
   const conn = await pool.getConnection();
   try {
@@ -710,9 +758,22 @@ export async function updatePhase(
       await conn.rollback();
       throw new AcademyServiceError(404, "Phase not found in this course.");
     }
+    const existingCoverImageUrl = pRows[0].cover_image_url
+      ? String(pRows[0].cover_image_url)
+      : null;
+    const coverImageUrl = requestedCoverImageUrl ?? existingCoverImageUrl;
+    if (!coverImageUrl) {
+      throw new AcademyServiceError(
+        400,
+        "A phase cover image is required before saving the phase."
+      );
+    }
+    if (requestedCoverImageUrl && requestedCoverImageUrl !== existingCoverImageUrl) {
+      await assertInstructorOwnsCoverImage(instructorId, requestedCoverImageUrl);
+    }
 
     await conn.query(
-      "UPDATE academy_phases SET title = ?, short_description = ?, icon_key = ?, cover_image_url = COALESCE(?, cover_image_url) WHERE id = ?",
+      "UPDATE academy_phases SET title = ?, short_description = ?, icon_key = ?, cover_image_url = ? WHERE id = ?",
       [title, shortDescription, iconKey, coverImageUrl, phaseId]
     );
 

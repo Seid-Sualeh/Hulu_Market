@@ -146,16 +146,22 @@ export default function AcademyCourseAuthoringForm() {
     }
     const fd = new FormData();
     fd.append("file", file);
-    const res = await fetchBackend("/upload?visibility=public", {
-      method: "POST",
-      body: fd,
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.url) {
-      setFormError(data.error || "Failed to upload cover image. Please try again.");
+    try {
+      const res = await fetchBackend("/upload/academy-cover", {
+        method: "POST",
+        body: fd,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) {
+        setFormError(data.error || "Failed to upload cover image. Please try again.");
+        return null;
+      }
+      setFormError(null);
+      return String(data.url);
+    } catch {
+      setFormError("Cover image upload failed. Check your connection and try again.");
       return null;
     }
-    return String(data.url);
   };
 
   const [topicDrafts, setTopicDrafts] = useState<Record<number, { title: string; description: string }>>({});
@@ -394,6 +400,8 @@ export default function AcademyCourseAuthoringForm() {
       setNewPhaseCoverUrl("");
       setExpandedPhaseId(data.phase?.id ?? null);
       await refreshActive(activeCourse.id);
+    } catch {
+      setFormError("Network error while adding the phase. Please try again.");
     } finally {
       setBusyKey(null);
     }
@@ -586,6 +594,19 @@ export default function AcademyCourseAuthoringForm() {
     if (!activeCourse || submittingCourse) return;
     setFormError(null);
     setFormSuccess(null);
+    if (!activeCourse.coverImageUrl?.trim()) {
+      setFormError("Upload a course cover image before submitting this course for review.");
+      return;
+    }
+    const phaseWithoutCover = (activeCourse.phases || []).find(
+      (phase) => !phase.coverImageUrl?.trim()
+    );
+    if (phaseWithoutCover) {
+      setFormError(
+        `Upload a cover image for Phase ${phaseWithoutCover.phaseNumber} before submitting this course.`
+      );
+      return;
+    }
     setSubmittingCourse(true);
     try {
       const res = await fetchBackend(`/academy/instructor/courses/${activeCourse.id}/submit`, {

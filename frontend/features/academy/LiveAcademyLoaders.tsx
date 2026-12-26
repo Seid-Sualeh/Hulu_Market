@@ -413,6 +413,12 @@ export function LiveCoursePhaseClient({
   }
 
   const phaseProgress = progress?.phases.find((p) => p.phaseNumber === phaseNumber);
+  const watchedVideoNumbersByTopic: Record<number, number[]> = {};
+  phaseProgress?.topics.forEach((topicProgress) => {
+    watchedVideoNumbersByTopic[topicProgress.topicNumber] = topicProgress.videos
+      .filter((video) => video.isWatched)
+      .map((video) => video.videoNumber);
+  });
   const resourcesByTopic: Record<number, ApiLearningResource[]> = {};
   phase.topics.forEach((_, index) => {
     resourcesByTopic[index + 1] = resourcesMap[`${phaseNumber}:${index + 1}`] || [];
@@ -469,6 +475,7 @@ export function LiveCoursePhaseClient({
         course={course}
         phase={phase}
         courseSlug={slug}
+        watchedVideoNumbersByTopic={watchedVideoNumbersByTopic}
         resourcesByTopic={resourcesByTopic}
         downloadingResourceId={downloadingId}
         onDownloadResource={downloadTopicResource}

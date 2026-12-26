@@ -2,7 +2,10 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/prom
 import { pool } from "../../config/db.js";
 import { createNotification, notifyAdmins } from "../notifications/notifications.service.js";
 import { AcademyServiceError } from "./academy.service.js";
-import { getOwnedCourseDetails } from "./academyCourses.service.js";
+import {
+  assertInstructorOwnsCoverImage,
+  getOwnedCourseDetails,
+} from "./academyCourses.service.js";
 import { validateAndNormalizeYouTubeUrl } from "./academyResourceValidator.service.js";
 import type {
   AcademyCourseRecord,
@@ -120,6 +123,9 @@ function validateCourseCompleteness(course: AcademyCourseRecord): void {
   if (!Number.isFinite(course.price) || course.price <= 0) {
     throw new AcademyServiceError(400, "Course price must be greater than zero.");
   }
+  if (!course.coverImageUrl?.trim()) {
+    throw new AcademyServiceError(400, "A course cover image is required before submission.");
+  }
 
   const phases = course.phases ?? [];
   if (phases.length === 0) {
@@ -129,6 +135,12 @@ function validateCourseCompleteness(course: AcademyCourseRecord): void {
   let totalTopics = 0;
   let totalVideos = 0;
   for (const phase of phases) {
+    if (!phase.coverImageUrl?.trim()) {
+      throw new AcademyServiceError(
+        400,
+        `Phase ${phase.phaseNumber} ("${phase.title}") must have a cover image before submission.`
+      );
+    }
     if (!phase.topics || phase.topics.length === 0) {
       throw new AcademyServiceError(
         400,
@@ -161,6 +173,25 @@ function validateCourseCompleteness(course: AcademyCourseRecord): void {
   }
 }
 
+async function validateCourseCoverImageOwnership(
+  course: AcademyCourseRecord,
+  instructorId: number
+): Promise<void> {
+  if (!course.coverImageUrl) {
+    throw new AcademyServiceError(400, "A course cover image is required before submission.");
+  }
+  await assertInstructorOwnsCoverImage(instructorId, course.coverImageUrl);
+  for (const phase of course.phases ?? []) {
+    if (!phase.coverImageUrl) {
+      throw new AcademyServiceError(
+        400,
+        `Phase ${phase.phaseNumber} ("${phase.title}") must have a cover image before submission.`
+      );
+    }
+    await assertInstructorOwnsCoverImage(instructorId, phase.coverImageUrl);
+  }
+}
+
 // ============================================================================
 // INSTRUCTOR SUBMISSION, WITHDRAWAL & UPDATE VERSIONING
 // ============================================================================
@@ -173,6 +204,7 @@ export async function submitCourseForReview(
   // Load full course & curriculum to validate completeness and create immutable snapshot
   const fullCourse = await getOwnedCourseDetails(courseId, instructorId);
   validateCourseCompleteness(fullCourse);
+  await validateCourseCoverImageOwnership(fullCourse, instructorId);
 
   const conn = await pool.getConnection();
   try {
@@ -346,6 +378,7 @@ export async function submitApprovedCourseUpdateVersion(
 
   const fullCourse = await getOwnedCourseDetails(courseId, instructorId);
   validateCourseCompleteness(fullCourse);
+  await validateCourseCoverImageOwnership(fullCourse, instructorId);
 
   const conn = await pool.getConnection();
   try {

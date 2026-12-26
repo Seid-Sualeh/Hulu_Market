@@ -947,6 +947,20 @@ export async function initDatabase(): Promise<boolean> {
     await safeAddColumn(conn, "academy_phases", "cover_image_url", "VARCHAR(500) NULL DEFAULT NULL");
     await safeAddColumn(conn, "academy_course_versions", "cover_image_url", "VARCHAR(500) NULL DEFAULT NULL");
 
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS academy_cover_image_uploads (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        instructor_id INT NOT NULL,
+        public_url VARCHAR(500) NOT NULL,
+        mime_type VARCHAR(80) NOT NULL,
+        file_size_bytes INT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_aciu_public_url (public_url),
+        INDEX idx_aciu_instructor (instructor_id),
+        CONSTRAINT fk_aciu_instructor FOREIGN KEY (instructor_id) REFERENCES users(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
     // 29. Hulu Market Academy: Course-Access Investigations (Phase 4)
     await conn.query(`
       CREATE TABLE IF NOT EXISTS academy_access_investigations (

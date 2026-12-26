@@ -31,7 +31,7 @@ export default function CourseVideoList({
     >
       <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 bg-[#17212D] px-5 py-4 text-sm font-semibold text-white marker:hidden transition hover:bg-[#1A2634] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#D4AF37] sm:px-7">
         <span className="inline-flex items-center gap-2">
-          <span className="grid size-6 place-items-center rounded-md bg-[#159B87] text-white">
+          <span className="grid size-6 place-items-center rounded-md bg-red-600 text-white">
             <Play size={11} fill="currentColor" />
           </span>
           Videos
@@ -61,9 +61,9 @@ export default function CourseVideoList({
                 <span className="inline-flex min-w-0 items-center gap-3">
                   <span
                     className={`grid size-6 shrink-0 place-items-center rounded ${
-                      isCurrentVideo
-                        ? "bg-[#D4AF37] text-[#0B0F17]"
-                        : "bg-[#159B87] text-white"
+                      video.isWatched
+                        ? "bg-[#159B87] text-white"
+                        : "bg-red-600 text-white"
                     }`}
                   >
                     <Play size={11} fill="currentColor" />

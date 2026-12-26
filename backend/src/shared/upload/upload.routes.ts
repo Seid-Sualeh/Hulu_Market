@@ -4,7 +4,8 @@ import path from "path";
 import fs from "fs";
 import crypto from "crypto";
 import rateLimit from "express-rate-limit";
-import { authenticateToken } from "../../middleware/auth.js";
+import { authenticateToken, requireApprovedInstructor } from "../../middleware/auth.js";
+import { pool } from "../../config/db.js";
 import { getStorageAdapter, S3PrivateStorageAdapter } from "../storage/storage.service.js";
 
 export const uploadRouter = Router();
@@ -185,6 +186,148 @@ const upload = multer({
     cb(null, true);
   },
 });
+
+const academyCoverMimeByExtension: Record<string, string> = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+};
+
+const academyCoverUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, publicUploadsDir),
+    filename: (_req, file, cb) => {
+      const randomName = crypto.randomBytes(20).toString("hex");
+      const ext = path.extname(file.originalname).toLowerCase();
+      cb(null, `upload-${randomName}${ext}`);
+    },
+  }),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (academyCoverMimeByExtension[ext] !== file.mimetype.toLowerCase()) {
+      return cb(new Error("Cover image file extension and media type must match (JPG, PNG, WebP, or GIF)."));
+    }
+    cb(null, true);
+  },
+});
+
+uploadRouter.post(
+  "/academy-cover",
+  authenticateToken,
+  requireApprovedInstructor,
+  uploadRateLimiter,
+  (req: Request, res: Response): void => {
+    academyCoverUpload.single("file")(req, res, (err: unknown) => {
+      if (err) {
+        const error = err as Error;
+        if ((err as { code?: string }).code === "LIMIT_FILE_SIZE") {
+          res.status(400).json({ success: false, error: "Cover images must be 5 MB or smaller." });
+          return;
+        }
+        res.status(400).json({ success: false, error: error.message || "Cover image upload failed." });
+        return;
+      }
+      if (!req.file) {
+        res.status(400).json({ success: false, error: "Select a course or phase cover image." });
+        return;
+      }
+
+      const file = req.file;
+      const filePath = file.path;
+      const ext = path.extname(file.filename).toLowerCase();
+      const rejectUpload = async (message: string) => {
+        await fs.promises.unlink(filePath).catch(() => undefined);
+        res.status(400).json({ success: false, error: message });
+      };
+
+      if (academyCoverMimeByExtension[ext] !== file.mimetype.toLowerCase()) {
+        void rejectUpload("Cover image file extension and media type must match (JPG, PNG, WebP, or GIF).");
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        void rejectUpload("Cover images must be 5 MB or smaller.");
+        return;
+      }
+      if (!validateMagicBytes(filePath, ext)) {
+        void rejectUpload("The uploaded file is not a valid image matching its file type.");
+        return;
+      }
+
+      void (async () => {
+        let publicStorageKey: string | null = null;
+        let storedInObjectStorage = false;
+        let fileUrl: string;
+        try {
+          if (process.env.NODE_ENV === "production") {
+            const storage = getStorageAdapter();
+            if (!(storage instanceof S3PrivateStorageAdapter)) {
+              throw new Error("Production cover uploads require S3-compatible object storage.");
+            }
+            try {
+              const stored = await storage.putPublicImage(
+                await fs.promises.readFile(filePath),
+                ext,
+                file.mimetype
+              );
+              publicStorageKey = stored.storageKey;
+              storedInObjectStorage = true;
+              fileUrl = `/uploads/public/${stored.storageKey}`;
+            } finally {
+              await fs.promises.unlink(filePath).catch((cleanupError: unknown) => {
+                console.warn("[Academy Cover Temporary File Cleanup Error]:", cleanupError);
+              });
+            }
+          } else {
+            publicStorageKey = file.filename;
+            fileUrl = `/uploads/public/${file.filename}`;
+          }
+
+          await pool.query(
+            `INSERT INTO academy_cover_image_uploads
+             (instructor_id, public_url, mime_type, file_size_bytes)
+             VALUES (?, ?, ?, ?)`,
+            [req.user!.id, fileUrl, file.mimetype, file.size]
+          );
+
+          res.status(201).json({
+            success: true,
+            url: fileUrl,
+            filename: path.basename(fileUrl),
+            originalName: file.originalname,
+            size: file.size,
+            mimetype: file.mimetype,
+          });
+        } catch (storageError: unknown) {
+          if (publicStorageKey && storedInObjectStorage) {
+            try {
+              await getStorageAdapter().deleteObject(publicStorageKey);
+            } catch (cleanupError) {
+              console.error("[Academy Cover Storage Cleanup Error]:", cleanupError);
+            }
+          } else if (publicStorageKey) {
+            await fs.promises.unlink(path.join(publicUploadsDir, publicStorageKey)).catch((cleanupError) => {
+              console.warn("[Academy Cover File Cleanup Error]:", cleanupError);
+            });
+          } else {
+            await fs.promises.unlink(filePath).catch((cleanupError) => {
+              console.warn("[Academy Cover Temporary File Cleanup Error]:", cleanupError);
+            });
+          }
+          console.error("[Academy Cover Upload Error]:", storageError);
+          if (!res.headersSent) {
+            res.status(500).json({
+              success: false,
+              error: "Failed to store the cover image. Please try again.",
+            });
+          }
+        }
+      })();
+    });
+  }
+);
 
 /**
  * POST /api/upload

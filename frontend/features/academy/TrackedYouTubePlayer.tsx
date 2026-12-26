@@ -243,7 +243,7 @@ export default function TrackedYouTubePlayer({
   }, [courseId, videoId, youtubeVideoId, initialPositionSeconds, onProgressUpdated]);
 
   return (
-    <div className="rounded-2xl border border-[#263342] bg-[#17212D] p-2 sm:p-3">
+    <div className="rounded-2xl border-4 border-[#D4AF37] bg-[#17212D] p-2 shadow-[0_0_18px_rgba(212,175,55,0.16)] sm:p-3">
       <div className="w-full">
         <div className="flex items-center justify-between gap-3 rounded-t-[14px] border-b border-[#263342] bg-[#0B0F17] px-3 py-3 text-sm font-semibold text-white">
           <span className="truncate">{title}</span>

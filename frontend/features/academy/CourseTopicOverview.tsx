@@ -24,14 +24,16 @@ export interface CourseTopicLearningResource {
 function ResourceAccordion({
   title,
   icon,
+  indicatorClassName = "text-slate-400",
   children,
 }: {
   title: string;
   icon: ReactNode;
+  indicatorClassName?: string;
   children: ReactNode;
 }) {
   return (
-    <details className="group overflow-hidden rounded-xl border border-[#263342] bg-[#0B0F17]">
+    <details className="group/resource overflow-hidden rounded-xl border border-[#263342] bg-[#0B0F17]">
       <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-slate-200 marker:hidden hover:bg-[#17212D] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#159B87]">
         <span className="inline-flex items-center gap-2">
           {icon}
@@ -40,7 +42,7 @@ function ResourceAccordion({
         <ChevronDown
           aria-hidden="true"
           size={17}
-          className="shrink-0 text-slate-400 transition-transform duration-200 group-open:rotate-180"
+          className={`shrink-0 ${indicatorClassName} transition-transform duration-200 group-open/resource:rotate-180`}
         />
       </summary>
       <div className="border-t border-[#263342] px-4 py-4">{children}</div>
@@ -52,6 +54,7 @@ interface CourseTopicOverviewProps {
   course: PreviewCourseItem;
   phase: PreviewCoursePhase;
   courseSlug: string;
+  watchedVideoNumbersByTopic?: Record<number, number[]>;
   resourcesByTopic?: Record<number, CourseTopicLearningResource[]>;
   downloadingResourceId?: number | null;
   onDownloadResource?: (resource: CourseTopicLearningResource) => void;
@@ -61,6 +64,7 @@ export default function CourseTopicOverview({
   course,
   phase,
   courseSlug,
+  watchedVideoNumbersByTopic,
   resourcesByTopic,
   downloadingResourceId = null,
   onDownloadResource,
@@ -135,27 +139,37 @@ export default function CourseTopicOverview({
             <div className="space-y-3 border-t border-[#263342] px-5 py-5 sm:px-7">
               <ResourceAccordion
                 title="Videos"
+                indicatorClassName="text-[#159B87]"
                 icon={
-                  <span className="grid size-6 place-items-center rounded-md bg-[#159B87] text-white">
+                  <span className="grid size-6 place-items-center rounded-md bg-red-600 text-white">
                     <Play size={11} fill="currentColor" />
                   </span>
                 }
               >
                 {topic.videos.length > 0 ? (
                   <ul className="space-y-2">
-                    {topic.videos.map((video, videoIndex) => (
-                      <li key={`${topic.title}-${videoIndex}`}>
-                        <Link
-                          href={`/educational-videos/${courseSlug}/phases/${phase.phaseNumber}/topics/${index + 1}/videos/${videoIndex + 1}`}
-                          className="inline-flex items-center gap-2 text-sm font-medium text-[#159B87] underline-offset-2 hover:underline"
-                        >
-                          <span className="grid size-6 place-items-center rounded-md bg-[#159B87] text-white">
-                            <Play size={11} fill="currentColor" />
-                          </span>
-                          {video.title}
-                        </Link>
-                      </li>
-                    ))}
+                    {topic.videos.map((video, videoIndex) => {
+                      const isWatched =
+                        watchedVideoNumbersByTopic?.[index + 1]?.includes(videoIndex + 1) ?? false;
+
+                      return (
+                        <li key={`${topic.title}-${videoIndex}`}>
+                          <Link
+                            href={`/educational-videos/${courseSlug}/phases/${phase.phaseNumber}/topics/${index + 1}/videos/${videoIndex + 1}`}
+                            className="inline-flex items-center gap-2 text-sm font-medium text-[#159B87] underline-offset-2 hover:underline"
+                          >
+                            <span
+                              className={`grid size-6 place-items-center rounded-md ${
+                                isWatched ? "bg-[#159B87]" : "bg-red-600"
+                              } text-white`}
+                            >
+                              <Play size={11} fill="currentColor" />
+                            </span>
+                            {video.title}
+                          </Link>
+                        </li>
+                      );
+                    })}
                   </ul>
                 ) : (
                   <div className="flex items-center gap-3 rounded-lg border border-[#263342] bg-[#0B0F17] px-4 py-3">

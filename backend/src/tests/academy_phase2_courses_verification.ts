@@ -1,15 +1,25 @@
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import path from "node:path";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { initDatabase, pool } from "../config/db.js";
 import { getJwtSecret } from "../middleware/auth.js";
+import { getStorageAdapter } from "../shared/storage/storage.service.js";
 import { createApp } from "../app.js";
 
 let passed = 0;
 let failed = 0;
+let academyCoverImageUrl = "";
+const academyCoverStorageKeys: string[] = [];
+
+const testPng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jkV4AAAAASUVORK5CYII=",
+  "base64"
+);
 
 async function test(name: string, fn: () => Promise<void> | void) {
   try {
@@ -117,6 +127,7 @@ function validCoursePayload(suffix: number, overrides: Record<string, unknown> =
     language: "English",
     duration: "6 Months",
     artworkVariant: "fullstack",
+    coverImageUrl: academyCoverImageUrl,
     price: 2500,
     ownershipDeclared: true,
     ...overrides,
@@ -149,6 +160,7 @@ async function run() {
 
   let course1Id = 0;
   let course2Id = 0;
+  let pendingCourseId = 0;
   let phase1Id = 0;
   let phase2Id = 0;
   let topic1Id = 0;
@@ -158,6 +170,87 @@ async function run() {
   let pdfResourceId = 0;
 
   try {
+    await test("Cover uploader accepts owned images and rejects invalid type, size, and instructor access", async () => {
+      const uploadImage = async (
+        token: string,
+        image: Buffer,
+        filename: string,
+        mimetype: string,
+        query = ""
+      ) => {
+        const form = new FormData();
+        form.append("file", new Blob([new Uint8Array(image)], { type: mimetype }), filename);
+        return fetch(`${baseUrl}/api/upload/academy-cover${query}`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          body: form,
+        });
+      };
+
+      const validUpload = await uploadImage(
+        inst1.token,
+        testPng,
+        "course-cover.png",
+        "image/png",
+        "?visibility=private"
+      );
+      assert.equal(validUpload.status, 201);
+      const uploaded = (await validUpload.json()) as { url: string; filename: string };
+      academyCoverImageUrl = uploaded.url;
+      academyCoverStorageKeys.push(uploaded.filename);
+      assert.match(academyCoverImageUrl, /^\/uploads\/public\/upload-[a-f0-9]{40}\.png$/);
+      const publicImage = await fetch(`${baseUrl}${academyCoverImageUrl}`);
+      assert.equal(publicImage.status, 200);
+      assert.deepEqual(Buffer.from(await publicImage.arrayBuffer()), testPng);
+
+      const [ownerRows] = await pool.query<RowDataPacket[]>(
+        "SELECT instructor_id, mime_type, file_size_bytes FROM academy_cover_image_uploads WHERE public_url = ?",
+        [academyCoverImageUrl]
+      );
+      assert.equal(Number(ownerRows[0].instructor_id), inst1.id);
+      assert.equal(ownerRows[0].mime_type, "image/png");
+
+      const invalidType = await uploadImage(inst1.token, Buffer.from("%PDF-1.4"), "notes.pdf", "application/pdf");
+      assert.equal(invalidType.status, 400);
+
+      const disguisedImage = await uploadImage(
+        inst1.token,
+        Buffer.from("MZ\x90\x00not-an-image"),
+        "fake.png",
+        "image/png"
+      );
+      assert.equal(disguisedImage.status, 400);
+
+      const oversizedPng = Buffer.alloc(5 * 1024 * 1024 + 1);
+      testPng.copy(oversizedPng);
+      const oversized = await uploadImage(inst1.token, oversizedPng, "large.png", "image/png");
+      assert.equal(oversized.status, 400);
+
+      const unauthorized = await uploadImage(ordinary.token, testPng, "ordinary.png", "image/png");
+      assert.equal(unauthorized.status, 403);
+    });
+
+    await test("Course creation requires a cover image and rejects another instructor's image", async () => {
+      const missing = await fetch(`${baseUrl}/api/academy/instructor/courses`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${inst1.token}` },
+        body: JSON.stringify(validCoursePayload(suffix, { coverImageUrl: null })),
+      });
+      assert.equal(missing.status, 400);
+
+      const foreignImage = await fetch(`${baseUrl}/api/academy/instructor/courses`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${inst2.token}` },
+        body: JSON.stringify(
+          validCoursePayload(suffix + 5, {
+            title: `Foreign Cover Course ${suffix}`,
+            slug: `foreign-cover-course-${suffix}`,
+          })
+        ),
+      });
+      assert.equal(foreignImage.status, 403);
+    });
+
     // 1, 7, 8. Approved instructor creates draft course; always starts as draft even if status='active' spoofed
     await test("1, 7, 8. Approved instructor creates draft course; spoofed status='active' is ignored", async () => {
       const res = await fetch(`${baseUrl}/api/academy/instructor/courses`, {
@@ -232,6 +325,17 @@ async function run() {
 
     // 9. Phase creation and ordering
     await test("9. Phase creation and reordering work correctly", async () => {
+      const missingCover = await fetch(`${baseUrl}/api/academy/instructor/courses/${course1Id}/phases`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${inst1.token}` },
+        body: JSON.stringify({
+          title: "Phase Without Image",
+          shortDescription: "This phase is missing its required cover image.",
+          iconKey: "globe",
+        }),
+      });
+      assert.equal(missingCover.status, 400);
+
       const p1 = await fetch(`${baseUrl}/api/academy/instructor/courses/${course1Id}/phases`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${inst1.token}` },
@@ -239,6 +343,7 @@ async function run() {
           title: "Phase A: Foundations",
           shortDescription: "Core web concepts and semantic markup.",
           iconKey: "globe",
+          coverImageUrl: academyCoverImageUrl,
         }),
       });
       assert.equal(p1.status, 201);
@@ -251,6 +356,7 @@ async function run() {
           title: "Phase B: Backend APIs",
           shortDescription: "Express APIs and relational databases.",
           iconKey: "server",
+          coverImageUrl: academyCoverImageUrl,
         }),
       });
       assert.equal(p2.status, 201);
@@ -270,10 +376,13 @@ async function run() {
         headers: { Authorization: `Bearer ${inst1.token}` },
       });
       const detail = ((await detailRes.json()) as any).course;
+      assert.equal(detail.coverImageUrl, academyCoverImageUrl);
       assert.equal(detail.phases[0].id, phase2Id);
       assert.equal(detail.phases[0].phaseNumber, 1);
+      assert.equal(detail.phases[0].coverImageUrl, academyCoverImageUrl);
       assert.equal(detail.phases[1].id, phase1Id);
       assert.equal(detail.phases[1].phaseNumber, 2);
+      assert.equal(detail.phases[1].coverImageUrl, academyCoverImageUrl);
     });
 
     // 10. Topic creation and ordering
@@ -478,6 +587,190 @@ async function run() {
       assert.equal(pubProbe.status, 404);
     });
 
+    await test("Owner previews own draft curriculum and private resources without buyer entitlements", async () => {
+      const ownerCurriculum = await fetch(
+        `${baseUrl}/api/academy/learn/full-stack-eng-${suffix}`,
+        { headers: { Authorization: `Bearer ${inst1.token}` } }
+      );
+      assert.equal(ownerCurriculum.status, 200);
+      const ownerData = (await ownerCurriculum.json()) as any;
+      assert.equal(ownerData.course.approvedVersionId, 0);
+      assert.equal(ownerData.course.phases.length, 2);
+      assert.equal(ownerData.course.phases[1].topics[1].videos.length, 2);
+      assert.equal(ownerData.course.phases[1].topics[1].learningResources.length, 3);
+
+      const ownerLesson = await fetch(
+        `${baseUrl}/api/academy/learn/full-stack-eng-${suffix}/phases/2/topics/2/videos/1`,
+        { headers: { Authorization: `Bearer ${inst1.token}` } }
+      );
+      assert.equal(ownerLesson.status, 200);
+
+      const ownerResource = await fetch(
+        `${baseUrl}/api/academy/learn/${course1Id}/resources/${pdfResourceId}/download`,
+        { headers: { Authorization: `Bearer ${inst1.token}` } }
+      );
+      assert.equal(ownerResource.status, 200);
+      assert.equal((await ownerResource.text()).includes("%PDF-1.4"), true);
+
+      const otherInstructor = await fetch(
+        `${baseUrl}/api/academy/learn/full-stack-eng-${suffix}`,
+        { headers: { Authorization: `Bearer ${inst2.token}` } }
+      );
+      assert.equal(otherInstructor.status, 404);
+      const unentitledBuyer = await fetch(
+        `${baseUrl}/api/academy/learn/full-stack-eng-${suffix}`,
+        { headers: { Authorization: `Bearer ${ordinary.token}` } }
+      );
+      assert.equal(unentitledBuyer.status, 404);
+
+      const [orders] = await pool.query<RowDataPacket[]>(
+        "SELECT id FROM academy_course_orders WHERE course_id = ?",
+        [course1Id]
+      );
+      const [entitlements] = await pool.query<RowDataPacket[]>(
+        "SELECT id FROM academy_course_entitlements WHERE course_id = ?",
+        [course1Id]
+      );
+      assert.equal(orders.length, 0);
+      assert.equal(entitlements.length, 0);
+    });
+
+    await test("Owner previews own pending-review curriculum while other users remain blocked", async () => {
+      const createRes = await fetch(`${baseUrl}/api/academy/instructor/courses`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${inst1.token}` },
+        body: JSON.stringify(
+          validCoursePayload(suffix + 777, {
+            title: `Pending Preview Course ${suffix}`,
+            slug: `pending-preview-${suffix}`,
+          })
+        ),
+      });
+      assert.equal(createRes.status, 201);
+      pendingCourseId = Number(((await createRes.json()) as any).course.id);
+
+      await pool.query("UPDATE academy_courses SET cover_image_url = NULL WHERE id = ?", [
+        pendingCourseId,
+      ]);
+      const missingCourseCoverSubmit = await fetch(
+        `${baseUrl}/api/academy/instructor/courses/${pendingCourseId}/submit`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${inst1.token}` },
+          body: JSON.stringify({}),
+        }
+      );
+      assert.equal(missingCourseCoverSubmit.status, 400);
+      await pool.query(
+        "UPDATE academy_courses SET cover_image_url = ? WHERE id = ?",
+        [academyCoverImageUrl, pendingCourseId]
+      );
+
+      const phaseRes = await fetch(
+        `${baseUrl}/api/academy/instructor/courses/${pendingCourseId}/phases`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${inst1.token}` },
+          body: JSON.stringify({
+            title: "Pending Preview Phase",
+            shortDescription: "A complete phase for pending instructor preview.",
+            iconKey: "code",
+            coverImageUrl: academyCoverImageUrl,
+          }),
+        }
+      );
+      assert.equal(phaseRes.status, 201);
+      const pendingPhaseId = Number(((await phaseRes.json()) as any).phase.id);
+
+      await pool.query("UPDATE academy_phases SET cover_image_url = NULL WHERE id = ?", [
+        pendingPhaseId,
+      ]);
+      const missingPhaseCoverSubmit = await fetch(
+        `${baseUrl}/api/academy/instructor/courses/${pendingCourseId}/submit`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${inst1.token}` },
+          body: JSON.stringify({}),
+        }
+      );
+      assert.equal(missingPhaseCoverSubmit.status, 400);
+      await pool.query(
+        "UPDATE academy_phases SET cover_image_url = ? WHERE id = ?",
+        [academyCoverImageUrl, pendingPhaseId]
+      );
+
+      const topicRes = await fetch(
+        `${baseUrl}/api/academy/instructor/courses/${pendingCourseId}/phases/${pendingPhaseId}/topics`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${inst1.token}` },
+          body: JSON.stringify({ title: "Pending Preview Topic", description: "Preview content." }),
+        }
+      );
+      assert.equal(topicRes.status, 201);
+      const pendingTopicId = Number(((await topicRes.json()) as any).topic.id);
+
+      const videoRes = await fetch(
+        `${baseUrl}/api/academy/instructor/courses/${pendingCourseId}/topics/${pendingTopicId}/videos`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${inst1.token}` },
+          body: JSON.stringify({
+            title: "Pending Preview Lesson",
+            url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+          }),
+        }
+      );
+      assert.equal(videoRes.status, 201);
+
+      const submitRes = await fetch(
+        `${baseUrl}/api/academy/instructor/courses/${pendingCourseId}/submit`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${inst1.token}` },
+          body: JSON.stringify({}),
+        }
+      );
+      assert.equal(submitRes.status, 201);
+
+      const ownerCurriculum = await fetch(
+        `${baseUrl}/api/academy/learn/pending-preview-${suffix}`,
+        { headers: { Authorization: `Bearer ${inst1.token}` } }
+      );
+      assert.equal(ownerCurriculum.status, 200);
+      const ownerData = (await ownerCurriculum.json()) as any;
+      assert.equal(ownerData.course.courseStatus, "pending_review");
+      assert.equal(ownerData.course.phases[0].coverImageUrl, academyCoverImageUrl);
+
+      const ownerLesson = await fetch(
+        `${baseUrl}/api/academy/learn/pending-preview-${suffix}/phases/1/topics/1/videos/1`,
+        { headers: { Authorization: `Bearer ${inst1.token}` } }
+      );
+      assert.equal(ownerLesson.status, 200);
+
+      const otherInstructor = await fetch(
+        `${baseUrl}/api/academy/learn/pending-preview-${suffix}`,
+        { headers: { Authorization: `Bearer ${inst2.token}` } }
+      );
+      assert.equal(otherInstructor.status, 404);
+      const unentitledBuyer = await fetch(
+        `${baseUrl}/api/academy/learn/pending-preview-${suffix}`,
+        { headers: { Authorization: `Bearer ${ordinary.token}` } }
+      );
+      assert.equal(unentitledBuyer.status, 404);
+
+      const [orders] = await pool.query<RowDataPacket[]>(
+        "SELECT id FROM academy_course_orders WHERE course_id = ?",
+        [pendingCourseId]
+      );
+      const [entitlements] = await pool.query<RowDataPacket[]>(
+        "SELECT id FROM academy_course_entitlements WHERE course_id = ?",
+        [pendingCourseId]
+      );
+      assert.equal(orders.length, 0);
+      assert.equal(entitlements.length, 0);
+    });
+
     // 20 & 21. Non-draft course protection + safe draft deletion
     await test("20 & 21. Non-draft courses cannot be edited/deleted; draft deletion removes course & resources safely", async () => {
       // Create a second course and simulate non-draft ('active') state
@@ -528,6 +821,13 @@ async function run() {
     });
   } finally {
     // Cleanup remaining test records
+    if (pendingCourseId) {
+      await pool.query("DELETE FROM academy_course_versions WHERE course_id = ?", [pendingCourseId]);
+      await pool.query("DELETE FROM academy_videos WHERE course_id = ?", [pendingCourseId]);
+      await pool.query("DELETE FROM academy_topics WHERE course_id = ?", [pendingCourseId]);
+      await pool.query("DELETE FROM academy_phases WHERE course_id = ?", [pendingCourseId]);
+      await pool.query("DELETE FROM academy_courses WHERE id = ?", [pendingCourseId]);
+    }
     if (course2Id) {
       await pool.query("DELETE FROM academy_courses WHERE id = ?", [course2Id]);
     }
@@ -538,6 +838,17 @@ async function run() {
     await pool.query("DELETE FROM instructor_profiles WHERE user_id IN (?)", [createdUserIds]);
     await pool.query("DELETE FROM instructor_applications WHERE user_id IN (?)", [createdUserIds]);
     await pool.query("DELETE FROM users WHERE id IN (?)", [createdUserIds]);
+    for (const storageKey of academyCoverStorageKeys) {
+      try {
+        if (process.env.NODE_ENV === "production") {
+          await getStorageAdapter().deleteObject(storageKey);
+        } else {
+          await fs.unlink(path.resolve("uploads/public", storageKey));
+        }
+      } catch (cleanupError) {
+        console.warn("Could not remove test Academy cover image:", cleanupError);
+      }
+    }
 
     await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
     await pool.end();

@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { ArrowLeft, Layers } from "lucide-react";
+import { resolveImageUrl } from "@/lib/api";
 import CourseIntroduction from "./CourseIntroduction";
 import CoursePurchaseAction from "./CoursePurchaseAction";
 import type { PreviewCourseItem } from "./previewCourses";
@@ -25,8 +26,17 @@ export default function CourseHeader({ course }: CourseHeaderProps) {
       </nav>
 
       <header className="flex flex-col items-start gap-4 border-b border-[#263342] pb-6 px-1 sm:flex-row">
-        <div className="grid size-14 shrink-0 place-items-center rounded-2xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 text-[#D4AF37] sm:size-16">
-          <Layers size={28} strokeWidth={2} />
+        <div className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-2xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 text-[#D4AF37] sm:size-24">
+          {course.coverImageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={resolveImageUrl(course.coverImageUrl)}
+              alt={`${course.title} course cover`}
+              className="size-full object-cover"
+            />
+          ) : (
+            <Layers size={28} strokeWidth={2} />
+          )}
         </div>
         <div className="min-w-0">
           <h1 className="text-2xl font-bold leading-tight tracking-tight text-white sm:text-3xl">
